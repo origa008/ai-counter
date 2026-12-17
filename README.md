@@ -12,9 +12,14 @@ Tapping and typing also work at every step.
   `GET/POST /api/payment-status` (POS/bank webhook marks PAID),
   `GET /api/admin`, `POST /api/gemini-token` (ephemeral Gemini Live token)
 - Auto-start: one tap on AUTO START grants mic/camera permission once;
-  after that camera motion / voice activity starts Gemini when a customer
-  arrives, and the counter resets fresh after ticket or 120s inactivity.
-  Browser permission rules mean the very first enable always needs a tap.
+  after that, presence detection (center-weighted frame vs adaptive
+  background, FaceDetector where available) or voice activity (adaptive
+  noise floor) starts Gemini the moment a customer is in front of the
+  screen or speaks — even standing still. Gemini token is pre-warmed
+  while watching so the greeting is instant. Status line shows
+  WATCHING / CUSTOMER DETECTED. Counter resets fresh after ticket or
+  120s inactivity. Browser permission rules mean the very first enable
+  always needs a tap.
 - Card payment never asks card details on screen: customer taps card on
   the POS machine; screen waits for the payment-success signal.
 

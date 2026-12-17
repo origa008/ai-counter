@@ -35,7 +35,21 @@ function parseInput(raw){
  out.seats=[...new Set(seatNums)].filter(n=>!BOOKED.has(n));
  return out;
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareFor,ROUTES,TIMES};}
+// Presence vs adaptive background (grayscale frames). Center-weighted:
+// a customer at the counter fills the middle; passers-by at edges count less.
+// Returns changed-pixel fractions; a standing-still person stays "present"
+// (unlike frame-to-frame motion, which stops when they stop moving).
+function presenceStats(cur,bg,W,H){
+ let cTot=0,cChanged=0,wChanged=0;
+ const x0=Math.floor(W*0.22),x1=Math.ceil(W*0.78),y0=Math.floor(H*0.05),y1=Math.ceil(H*0.95);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+  const i=y*W+x,changed=Math.abs(cur[i]-bg[i])>18;
+  if(changed)wChanged++;
+  if(x>=x0&&x<x1&&y>=y0&&y<y1){cTot++;if(changed)cChanged++;}
+ }
+ return{center:cTot?cChanged/cTot:0,whole:wChanged/(W*H)};
+}
+if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareFor,ROUTES,TIMES,presenceStats};}
 
 if(typeof document!=="undefined"){
 const $=id=>document.getElementById(id);
@@ -196,8 +210,9 @@ function toggleVoice(){
  rec.onresult=e=>handle(e.results[0][0].transcript);
  rec.start();
 }
-async function toggleLive(){
+async function toggleLive(handoffStream){
  if(liveState==="connecting")return;
+ if(!(handoffStream&&handoffStream.getAudioTracks))handoffStream=null;
  stopWatcher();lastActivity=Date.now(); // guard double clicks -> one session only
  if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();return;}
  liveState="connecting";
@@ -228,8 +243,8 @@ async function toggleLive(){
     if(name==="show_payment"){if(state.seats.size){goPaySilent();return{ok:true,total:total()};}return{ok:false,error:"no seat selected"};}
     return{ok:true};
    }
-  });
-  liveState="on";$("live-status").textContent="";$("avatar-bar").classList.add("listening");
+  },{micStream:handoffStream});
+  liveState="on";setWatchStatus("");$("live-status").textContent="";$("avatar-bar").classList.add("listening");
  }catch(e){
   liveState="off";
   console.error("[live]",e);
@@ -253,7 +268,7 @@ function goPaySilent(){
 }
 function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
 $("done-btn").onclick=()=>freshCustomer();$("reset-btn").onclick=()=>freshCustomer();
-$("mic-btn").onclick=toggleLive;$("pill").onclick=toggleLive;
+$("mic-btn").onclick=()=>toggleLive();$("pill").onclick=()=>toggleLive();
 
 // ---- AUTO-START: presence (camera motion) / voice activity, after one-time permission ----
 // Browser rule: mic/camera need a user gesture + permission once. After that one tap
@@ -275,61 +290,113 @@ setInterval(()=>{ // inactivity: customer walked away mid-flow -> fresh for next
  if(liveState!=="off"&&state.screen!=="ticket"&&payState.phase!=="waiting"
     &&Date.now()-lastActivity>120000)freshCustomer();
 },5000);
-function stopWatcher(){
+let presenceBg=null; // persists across watcher restarts: empty-scene background
+function setWatchStatus(t){const el=$("watch-status");if(el)el.textContent=t;}
+function stopWatcher(keepStream){
  if(!watcher)return;
  watcher.stop=true;
- try{watcher.stream&&watcher.stream.getTracks().forEach(t=>t.stop());}catch(e){}
+ if(!keepStream)try{watcher.stream&&watcher.stream.getTracks().forEach(t=>t.stop());}catch(e){}
  try{watcher.ctx&&watcher.ctx.close();}catch(e){}
- watcher=null;
+ watcher=null;setWatchStatus("");
 }
 async function startWatcher(){
  if(watcher||liveState!=="off")return;
  if(localStorage.getItem("aiCounterAuto")!=="1")return;
+ const audio={echoCancellation:true,noiseSuppression:true};
  let stream=null;
- try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video:{width:320,height:240}});}
- catch(e){try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e2){return;}}
+ try{stream=await navigator.mediaDevices.getUserMedia({audio,video:{width:{ideal:640},height:{ideal:480},facingMode:"user"}});}
+ catch(e){try{stream=await navigator.mediaDevices.getUserMedia({audio});}catch(e2){return;}}
  if(liveState!=="off"){stream.getTracks().forEach(t=>t.stop());return;}
  const w=watcher={stream,stop:false,ctx:null};
- $("live-status").textContent="AUTO START ON";
- // Voice activity (RMS level)
- let analyser=null;
+ const hasCam=stream.getVideoTracks().length>0;
+ setWatchStatus(hasCam?"\u25CB WATCHING \u2014 CAMERA + VOICE":"\u25CB WATCHING \u2014 VOICE ONLY");
+ // Pre-warm Gemini token now and keep it fresh while watching (instant greeting).
+ const warm=()=>{try{window.LiveVoice.prewarm().catch(()=>{});}catch(e){}};
+ warm();const warmTimer=setInterval(()=>{if(w.stop||watcher!==w){clearInterval(warmTimer);return;}warm();},60000);
+ // Voice activity: adaptive noise floor, low threshold, short sustain.
+ let analyser=null,noiseFloor=0.008,loudSince=0;
  try{w.ctx=new (window.AudioContext||window.webkitAudioContext)();
   const src=w.ctx.createMediaStreamSource(stream);
   analyser=w.ctx.createAnalyser();analyser.fftSize=512;src.connect(analyser);if(w.ctx.state==="suspended")w.ctx.resume().catch(()=>{});}catch(e){}
- // Camera motion (frame difference on tiny canvas)
- let video=null,prev=null;
- if(stream.getVideoTracks().length){
+ // Camera presence: current frame vs adaptive background, center-weighted.
+ let video=null,prev=null,settle=presenceBg?0:3,presentSince=0,strongFrames=0;
+ if(hasCam){
   video=document.createElement("video");video.muted=true;video.playsInline=true;
   video.srcObject=stream;video.play().catch(()=>{});
  }
- const cv=document.createElement("canvas");cv.width=64;cv.height=48;
+ // Face presence (Chrome FaceDetector where available; motion/presence fallback).
+ let faceDetector=null,faceHits=0,faceBusy=false,lastFaceCheck=0;
+ try{if(window.FaceDetector)faceDetector=new FaceDetector({fastMode:true,maxDetectedFaces:3});}catch(e){faceDetector=null;}
+ const W=96,H=72;
+ const cv=document.createElement("canvas");cv.width=W;cv.height=H;
  const cx=cv.getContext("2d",{willReadFrequently:true});
- let loudSince=0,motionSince=0;
  const tick=()=>{
   if(w.stop||watcher!==w)return;
   const now=Date.now();
-  let trigger=false;
+  let trigger=false,why="";
   if(analyser){
    const buf=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(buf);
    let sum=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;sum+=v*v;}
    const rms=Math.sqrt(sum/buf.length);
-   if(rms>0.06){if(!loudSince)loudSince=now;else if(now-loudSince>700)trigger=true;}
-   else loudSince=0;
+   if(rms<noiseFloor*1.8)noiseFloor=Math.min(0.03,Math.max(0.003,noiseFloor*0.95+rms*0.05));
+   const thr=Math.max(0.022,noiseFloor*2.8);
+   if(rms>thr){
+    if(!loudSince)loudSince=now;
+    const need=rms>Math.max(0.08,thr*3)?100:250;
+    if(now-loudSince>=need){trigger=true;why="voice";}
+   }else loudSince=0;
   }
   if(video&&video.readyState>=2){
-   try{cx.drawImage(video,0,0,64,48);
-    const d=cx.getImageData(0,0,64,48).data;
-    if(prev){let diff=0;for(let i=0;i<d.length;i+=16)diff+=Math.abs(d[i]-prev[i]);
-     diff/= (d.length/16);
-     if(diff>6){if(!motionSince)motionSince=now;else if(now-motionSince>1200)trigger=true;}
-     else motionSince=0;}
-    prev=new Uint8ClampedArray(d);
+   try{cx.drawImage(video,0,0,W,H);
+    const d=cx.getImageData(0,0,W,H).data;
+    const cur=new Float32Array(W*H);
+    for(let i=0,p=0;i<d.length;i+=4,p++)cur[p]=(d[i]+d[i+1]+d[i+2])/3;
+    if(settle>0){ // build empty-scene background from first frames
+     if(!presenceBg)presenceBg=Float32Array.from(cur);
+     else for(let p=0;p<cur.length;p++)presenceBg[p]=presenceBg[p]*0.5+cur[p]*0.5;
+     settle--;
+    }else if(presenceBg){
+     const s=presenceStats(cur,presenceBg,W,H);
+     if(s.whole>0.55){ // sudden lighting change, not a person: re-learn scene
+      presenceBg=Float32Array.from(cur);presentSince=0;strongFrames=0;
+     }else{
+      if(s.center>0.25){strongFrames++;if(strongFrames>=2){trigger=true;why="presence-strong";}}
+      else strongFrames=0;
+      if(s.center>0.05){
+       if(!presentSince)presentSince=now;
+       const need=s.center>0.12?200:400;
+       if(now-presentSince>=need){trigger=true;why="presence";}
+      }else presentSince=0;
+      // Adapt background only when scene is (nearly) empty, so a standing
+      // customer is never absorbed into the background.
+      if(s.center<0.03)for(let p=0;p<cur.length;p++)presenceBg[p]+= (cur[p]-presenceBg[p])*0.08;
+      else if(s.center<0.05)for(let p=0;p<cur.length;p++)presenceBg[p]+= (cur[p]-presenceBg[p])*0.01;
+     }
+    }
+    prev=cur;
    }catch(e){}
+   if(faceDetector&&!faceBusy&&now-lastFaceCheck>250){
+    lastFaceCheck=now;faceBusy=true;
+    faceDetector.detect(video).then(faces=>{
+     faceBusy=false;
+     if(w.stop||watcher!==w)return;
+     const big=(faces||[]).some(f=>f.boundingBox&&video.videoWidth&&f.boundingBox.width>video.videoWidth*0.10);
+     const huge=(faces||[]).some(f=>f.boundingBox&&video.videoWidth&&f.boundingBox.width>video.videoWidth*0.22);
+     faceHits=big?faceHits+1:0;
+     if((huge||faceHits>=2)&&Date.now()>autoCooldownUntil&&state.screen==="route"&&liveState==="off")
+      fire("face");
+    }).catch(()=>{faceBusy=false;faceDetector=null;});
+   }
   }
-  if(trigger&&now>autoCooldownUntil&&state.screen==="route"&&liveState==="off"){
-   stopWatcher();lastActivity=now;toggleLive();return;
-  }
-  setTimeout(tick,250);
+  const fire=reason=>{
+   if(w.stop||watcher!==w)return;
+   console.log("[auto-start] detected:",reason);
+   setWatchStatus("\u25CF CUSTOMER DETECTED");
+   const s=w.stream;stopWatcher(true);setWatchStatus("\u25CF CUSTOMER DETECTED");
+   lastActivity=Date.now();toggleLive(s);
+  };
+  if(trigger&&now>autoCooldownUntil&&state.screen==="route"&&liveState==="off"){fire(why);return;}
+  setTimeout(tick,100); // 10 fps checks
  };
  tick();
 }

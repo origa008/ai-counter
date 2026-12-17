@@ -2,6 +2,24 @@
 /* Gemini Live voice client. Ephemeral token from /api/gemini-token; key never in browser. */
 window.LiveVoice=(function(){
  let ws=null,micStream=null,audioCtx=null,processor=null,playCtx=null,nextPlay=0,active=false,connecting=false,session=0,handlers={},sources=new Set();
+ // Pre-warmed ephemeral token: fetched while idle/watching so greeting starts
+ // instantly on detection. Token is single-use, new-session window 5 min,
+ // so cache is trusted for 3.5 min and refreshed by the watcher.
+ let warm=null,warmAt=0,warmPromise=null;
+ const WARM_MS=210000;
+ async function fetchToken(){
+  const r=await fetch("/api/gemini-token",{method:"POST"});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok||!d.token)throw new Error(d.error||"Gemini token unavailable");
+  return d;
+ }
+ function prewarm(){
+  if(warm&&Date.now()-warmAt<WARM_MS)return Promise.resolve(warm);
+  if(warmPromise)return warmPromise;
+  warmPromise=fetchToken().then(d=>{warm=d;warmAt=Date.now();warmPromise=null;return d;})
+   .catch(e=>{warmPromise=null;warm=null;throw e;});
+  return warmPromise;
+ }
  const b64=buf=>{let s="";const b=new Uint8Array(buf);for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode.apply(null,b.subarray(i,i+8192));return btoa(s);};
  const unb64=s=>{const bin=atob(s),b=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b;};
  function playPCM(bytes){
@@ -14,17 +32,19 @@ window.LiveVoice=(function(){
   nextPlay=Math.max(nextPlay,playCtx.currentTime);src.start(nextPlay);nextPlay+=buf.duration;
  }
  function stopPlayback(){sources.forEach(s=>{try{s.stop();}catch(e){}});sources.clear();nextPlay=0;}
- async function start(h){
+ async function start(h,opts){
   stop(); // one live session only: kill any previous/connecting session first
   const my=++session;connecting=true;
   handlers=h||{};
-  let r,d;
+  let d;
   try{
-   r=await fetch("/api/gemini-token",{method:"POST"});
-   d=await r.json().catch(()=>({}));
+   if(warm&&Date.now()-warmAt<WARM_MS){d=warm;warm=null;} // consume pre-warmed token
+   else d=await prewarm().then(x=>{warm=null;return x;});
    if(my!==session)throw new Error("superseded");
-   if(!r.ok||!d.token)throw new Error(d.error||"Gemini token unavailable");
-   micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
+   // Reuse watcher's already-permitted mic stream when handed over (instant),
+   // else ask browser for mic.
+   const handed=opts&&opts.micStream&&opts.micStream.getAudioTracks().some(t=>t.readyState==="live")?opts.micStream:null;
+   micStream=handed||await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
    if(my!==session){micStream.getTracks().forEach(t=>t.stop());throw new Error("superseded");}
   }catch(e){if(my===session)connecting=false;throw e;}
   ws=new WebSocket(d.ws+"?access_token="+encodeURIComponent(d.token));
@@ -90,5 +110,5 @@ window.LiveVoice=(function(){
   try{ws&&ws.close();}catch(e){}
   ws=null;processor=null;audioCtx=null;micStream=null;nextPlay=0;
  }
- return{start,stop,isActive:()=>active||connecting};
+ return{start,stop,prewarm,isActive:()=>active||connecting};
 })();
