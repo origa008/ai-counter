@@ -18,7 +18,8 @@
     <div><p class="label" style="margin:0">TOTAL TICKETS</p><p class="num" id="stat-tickets">—</p></div>
   </div>
 
-  <div class="daily" id="daily" role="img" aria-label="DAILY SALES LAST 7 DAYS"></div>
+  <div class="legend" id="legend"></div>
+  <div class="chart-wrap" id="daily" role="img" aria-label="DAILY SALES BY ROUTE, LAST 21 DAYS"></div>
 
   <table>
     <thead><tr><th>CUSTOMER</th><th>ROUTE</th><th>TIME</th><th>SEATS</th><th>FARE</th><th>STATUS</th></tr></thead>
@@ -42,9 +43,83 @@ function render(d){
  document.getElementById("stat-today-tickets").textContent=d.todayTickets;
  document.getElementById("stat-sales").textContent=fmt(d.totalSales);
  document.getElementById("stat-tickets").textContent=d.tickets;
- const daily=d.daily||[],max=Math.max(1,...daily.map(x=>x.sales));
- document.getElementById("daily").innerHTML=daily.map(x=>
-  `<div class="bar-wrap"><span class="bar-val">${x.sales?fmt(x.sales):""}</span><div class="bar" style="height:${Math.max(2,Math.round(x.sales/max*120))}px"></div><span class="bar-label">${esc(x.date.slice(5))}</span></div>`).join("");
+ drawChart(d);
+}
+
+/* Stacked area chart like reference: layers = routes, real Firestore
+   daily sales only. No data -> flat zero layers, never fake numbers. */
+const COLORS=["#b7c3ad","#c96f2e","#7d94c4","#173f3a","#c9a8c8","#d8c9a3","#9db8b2"];
+let chartState=null;
+function smoothPath(pts){
+ if(pts.length<2)return pts.length?`M${pts[0][0]},${pts[0][1]}`:"";
+ let d=`M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+ for(let i=0;i<pts.length-1;i++){
+  const p0=pts[Math.max(0,i-1)],p1=pts[i],p2=pts[i+1],p3=pts[Math.min(pts.length-1,i+2)];
+  const c1x=p1[0]+(p2[0]-p0[0])/6,c1y=p1[1]+(p2[1]-p0[1])/6;
+  const c2x=p2[0]-(p3[0]-p1[0])/6,c2y=p2[1]-(p3[1]-p1[1])/6;
+  d+=`C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+ }
+ return d;
+}
+function drawChart(d){
+ const daily=d.daily||[];
+ const routes=(d.chartRoutes&&d.chartRoutes.length)?d.chartRoutes:["SALES"];
+ document.getElementById("legend").innerHTML=
+  `<span class="all">ALL</span>`+routes.map((r,i)=>`<span><i style="background:${COLORS[i%COLORS.length]}"></i>${esc(r)}</span>`).join("");
+ const W=1100,H=360,L=64,R=14,T=26,B=34,pw=W-L-R,ph=H-T-B;
+ const totals=daily.map(x=>x.sales||0);
+ const rawMax=Math.max(1,...totals);
+ const step=Math.pow(10,Math.floor(Math.log10(rawMax)));
+ const max=Math.ceil(rawMax/step)*step;
+ const X=i=>L+(daily.length<2?pw/2:i*pw/(daily.length-1));
+ const Y=v=>T+ph-(v/max)*ph;
+ let svg=`<svg class="chart" viewBox="0 0 ${W} ${H}" aria-hidden="true">`;
+ // hairline grid + amount axis
+ for(let g=0;g<=4;g++){
+  const v=max*g/4,y=Y(v);
+  svg+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="#e7e7e7" stroke-width="1"/>`;
+  svg+=`<text x="${L-10}" y="${y+4}" text-anchor="end" class="axis">${v>=1000?Math.round(v/1000)+"K":Math.round(v)}</text>`;
+ }
+ daily.forEach((x,i)=>{svg+=`<line x1="${X(i)}" y1="${T}" x2="${X(i)}" y2="${T+ph}" stroke="#f1f1f1" stroke-width="1"/>`;});
+ // stacked layers, bottom first
+ const cum=daily.map(()=>0);
+ routes.forEach((r,ri)=>{
+  const top=daily.map((x,i)=>{cum[i]+=(x.byRoute&&x.byRoute[r])||0;return [X(i),Y(cum[i])];});
+  const base=daily.map((x,i)=>[X(i),Y(cum[i]-((x.byRoute&&x.byRoute[r])||0))]).reverse();
+  const dPath=smoothPath(top)+"L"+base.map(p=>p[0].toFixed(1)+","+p[1].toFixed(1)).join("L")+"Z";
+  svg+=`<path d="${dPath}" fill="${COLORS[ri%COLORS.length]}"/>`;
+ });
+ // total line on top, like reference thin line
+ svg+=`<path d="${smoothPath(totals.map((v,i)=>[X(i),Y(v)]))}" fill="none" stroke="#555" stroke-width="1.2"/>`;
+ // date axis: month then day numbers
+ daily.forEach((x,i)=>{
+  const day=Number(x.date.slice(8)),mon=x.date.slice(5,7);
+  const label=(i===0||day===1)?mon+"-"+day:String(day);
+  svg+=`<text x="${X(i)}" y="${H-10}" text-anchor="middle" class="axis">${label}</text>`;
+ });
+ svg+=`<line id="hover-line" y1="${T}" y2="${T+ph}" stroke="#111" stroke-width="1" opacity="0"/>`;
+ svg+=`<g id="hover-box" opacity="0"><rect width="118" height="46" fill="#122e2a"/><text id="hover-val" x="10" y="20" fill="#fff" font-size="15"></text><text id="hover-date" x="10" y="37" fill="#cfe0da" font-size="10" letter-spacing="1"></text></g>`;
+ svg+="</svg>";
+ const wrap=document.getElementById("daily");
+ wrap.innerHTML=svg;
+ chartState={daily,X,Y,totals,W,L,R,pw};
+ const el=wrap.querySelector("svg");
+ el.addEventListener("mousemove",e=>{
+  const rect=el.getBoundingClientRect();
+  const mx=(e.clientX-rect.left)/rect.width*W;
+  let i=Math.round((mx-L)/pw*(daily.length-1));
+  i=Math.max(0,Math.min(daily.length-1,i));
+  const line=el.querySelector("#hover-line"),box=el.querySelector("#hover-box");
+  line.setAttribute("x1",X(i));line.setAttribute("x2",X(i));line.setAttribute("opacity","1");
+  const bx=Math.min(X(i)+8,W-R-122),by=Math.max(T,Y(totals[i])-56);
+  box.setAttribute("transform",`translate(${bx},${by})`);box.setAttribute("opacity","1");
+  el.querySelector("#hover-val").textContent=fmt(totals[i]);
+  el.querySelector("#hover-date").textContent=daily[i].date;
+ });
+ el.addEventListener("mouseleave",()=>{
+  el.querySelector("#hover-line").setAttribute("opacity","0");
+  el.querySelector("#hover-box").setAttribute("opacity","0");
+ });
 }
 async function load(){
  try{
