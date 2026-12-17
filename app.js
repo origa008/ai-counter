@@ -167,7 +167,6 @@ function paymentDone(){
  stopPoll();payState.phase="paid";
  const seats=[...state.seats].sort((a,b)=>a-b),no=payState.ticket;
  const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
- try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
  $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
  $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
  show("ticket");

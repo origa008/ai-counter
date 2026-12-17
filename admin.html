@@ -12,33 +12,16 @@
 <main class="wrap">
   <h1>INSIGHTS</h1>
   <div class="stats">
+    <div><p class="label" style="margin:0">TODAY SALES</p><p class="num" id="stat-today-sales">—</p></div>
+    <div><p class="label" style="margin:0">TODAY TICKETS</p><p class="num" id="stat-today-tickets">—</p></div>
     <div><p class="label" style="margin:0">TOTAL SALES</p><p class="num" id="stat-sales">—</p></div>
-    <div><p class="label" style="margin:0">TICKETS</p><p class="num" id="stat-tickets">—</p></div>
+    <div><p class="label" style="margin:0">TOTAL TICKETS</p><p class="num" id="stat-tickets">—</p></div>
   </div>
 
-  <div class="legend">
-    <span class="all">ALL</span>
-    <span><i style="background:#c9a8c8"></i>ISLAMABAD</span>
-    <span><i style="background:#173f3a"></i>MULTAN</span>
-    <span><i style="background:#7d94c4"></i>KARACHI</span>
-    <span><i style="background:#c96f2e"></i>FAISALABAD</span>
-  </div>
-
-  <svg class="chart" viewBox="0 0 1100 340" role="img" aria-label="PROGRESS">
-    <g stroke="#eee"><line x1="0" y1="60" x2="1100" y2="60"/><line x1="0" y1="140" x2="1100" y2="140"/><line x1="0" y1="220" x2="1100" y2="220"/><line x1="0" y1="300" x2="1100" y2="300"/></g>
-    <path d="M0,300 L0,250 C180,235 300,205 470,195 C640,185 760,150 1100,140 L1100,300 Z" fill="#b7c3ad"/>
-    <path d="M0,250 C180,235 300,205 470,195 C640,185 760,150 1100,140 L1100,175 C760,185 620,215 460,222 C300,230 170,258 0,268 Z" fill="#c96f2e"/>
-    <path d="M0,238 C200,222 340,185 520,178 C700,170 840,140 1100,132 L1100,158 C840,166 690,192 510,200 C330,208 180,240 0,252 Z" fill="#7d94c4"/>
-    <path d="M0,225 C220,205 380,160 560,152 C740,145 880,118 1100,112 L1100,140 C880,148 730,172 550,180 C370,188 200,225 0,240 Z" fill="#173f3a"/>
-    <path d="M0,208 C240,188 420,140 600,132 C780,125 920,102 1100,98 L1100,118 C920,124 770,146 590,154 C410,162 220,205 0,222 Z" fill="#c9a8c8"/>
-    <path d="M0,285 C300,282 520,278 700,150 C820,90 960,70 1100,55" fill="none" stroke="#111" stroke-width="1.2"/>
-    <line x1="700" y1="40" x2="700" y2="300" stroke="#111" stroke-width="0.8"/>
-    <g><rect x="706" y="52" width="92" height="48" rx="4" fill="#173f3a"/><text x="718" y="74" fill="#fff" font-size="17">12%</text><text x="718" y="92" fill="#fff" font-size="10" letter-spacing="1">GROWTH</text></g>
-    <g fill="#8a8a8a" font-size="11"><text x="0" y="325">1</text><text x="180" y="325">4</text><text x="360" y="325">7</text><text x="540" y="325">10</text><text x="695" y="325">14</text><text x="880" y="325">17</text><text x="1075" y="325">21</text></g>
-  </svg>
+  <div class="daily" id="daily" role="img" aria-label="DAILY SALES LAST 7 DAYS"></div>
 
   <table>
-    <thead><tr><th>CUSTOMER</th><th>ROUTE</th><th>FARE</th><th>STATUS</th></tr></thead>
+    <thead><tr><th>CUSTOMER</th><th>ROUTE</th><th>TIME</th><th>SEATS</th><th>FARE</th><th>STATUS</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 </main>
@@ -48,20 +31,34 @@
 </div>
 <script>
 "use strict";
+/* Live Firestore data via /api/admin, polled every 5s. No dummy data:
+   on error the table shows the failure, never fake numbers. */
 const fmt=n=>"RS "+Number(n||0).toLocaleString("en-IN");
 const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-function render(rows,sales,tickets){
- document.getElementById("rows").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.customer)}</td><td>${esc(r.route)}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${esc(r.status)}</span></td></tr>`).join(""):'<tr><td colspan="4">NO BOOKINGS YET</td></tr>';
- document.getElementById("stat-sales").textContent=fmt(sales);
- document.getElementById("stat-tickets").textContent=tickets;
+function render(d){
+ const rows=d.bookings||[];
+ document.getElementById("rows").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.customer)}</td><td>${esc(r.route)}</td><td>${esc(r.time)}</td><td>${esc(r.seats)}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${esc(r.status)}</span></td></tr>`).join(""):'<tr><td colspan="6">NO BOOKINGS YET</td></tr>';
+ document.getElementById("stat-today-sales").textContent=fmt(d.todaySales);
+ document.getElementById("stat-today-tickets").textContent=d.todayTickets;
+ document.getElementById("stat-sales").textContent=fmt(d.totalSales);
+ document.getElementById("stat-tickets").textContent=d.tickets;
+ const daily=d.daily||[],max=Math.max(1,...daily.map(x=>x.sales));
+ document.getElementById("daily").innerHTML=daily.map(x=>
+  `<div class="bar-wrap"><span class="bar-val">${x.sales?fmt(x.sales):""}</span><div class="bar" style="height:${Math.max(2,Math.round(x.sales/max*120))}px"></div><span class="bar-label">${esc(x.date.slice(5))}</span></div>`).join("");
 }
-fetch("/api/admin").then(r=>r.json()).then(d=>{
- if(!d.ok)throw new Error(d.error||"api");
- render(d.bookings,d.totalSales,d.tickets);
-}).catch(()=>{
- let demo=[];try{demo=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");}catch(e){}
- render(demo,demo.reduce((a,b)=>a+(b.fare||0),0),demo.length);
-});
+async function load(){
+ try{
+  const r=await fetch("/api/admin",{cache:"no-store"});
+  const d=await r.json();
+  if(!d.ok)throw new Error(d.error||"api");
+  render(d);
+ }catch(e){
+  console.error("[admin]",e);
+  document.getElementById("rows").innerHTML='<tr><td colspan="6">DATABASE CONNECT NAHI HO RAHA</td></tr>';
+ }
+}
+load();
+setInterval(load,5000);
 </script>
 </body>
 </html>
