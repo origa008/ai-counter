@@ -1,6 +1,6 @@
 "use strict";
 const crypto=require("crypto");
-const {TIMES,fareFor,fs,fields,seedRoutes,send,readBody,base}=require("./_lib");
+const {TIMES,fareFor,fs,fields,seedRoutes,send,readBody,docName}=require("./_lib");
 module.exports=async(req,res)=>{
  if(req.method!=="POST")return send(res,405,{ok:false,error:"POST only"});
  try{
@@ -15,13 +15,12 @@ module.exports=async(req,res)=>{
   const fare=fareFor(route.fare,timeIdx),total=fare*seats.length;
   const ticket="TKT-"+crypto.randomBytes(3).toString("hex").toUpperCase();
   const now=new Date().toISOString();
-  const docBase=base();
   const writes=seats.map(seat=>({
-   update:{name:`${docBase}/seatLocks/${city}_${timeIdx}_${seat}`,
+   update:{name:docName("seatLocks",`${city}_${timeIdx}_${seat}`),
      fields:fields({city,time:TIMES[timeIdx].label,seat,ticket,at:now})},
    currentDocument:{exists:false}
   }));
-  writes.push({update:{name:`${docBase}/bookings/${ticket}`,
+  writes.push({update:{name:docName("bookings",ticket),
    fields:fields({customer:String(b.customer||"CUSTOMER").slice(0,60),city,route:"LAHORE TO "+city,
      time:TIMES[timeIdx].label,seats,seatsText:seats.join(", "),fare:total,total,status:"PAID",
      payment:String(b.payment||"QR"),ticket,at:now})},

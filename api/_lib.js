@@ -82,4 +82,5 @@ async function seedRoutes(){
 }
 function send(res,code,obj){res.statusCode=code;res.setHeader("content-type","application/json");res.end(JSON.stringify(obj));}
 function readBody(req){return new Promise((resolve,reject)=>{let s="";req.on("data",c=>s+=c);req.on("end",()=>{try{resolve(s?JSON.parse(s):{});}catch(e){reject(new Error("Invalid JSON"));}});req.on("error",reject);});}
-module.exports={ROUTES,TIMES,fareFor,fs,fields,list,seedRoutes,send,readBody,env,base};
+const docName=(coll,id)=>`projects/${env().project}/databases/(default)/documents/${coll}/${id}`;
+module.exports={ROUTES,TIMES,fareFor,fs,fields,list,seedRoutes,send,readBody,env,base,docName};
