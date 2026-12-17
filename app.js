@@ -180,7 +180,8 @@ async function toggleLive(){
   });
   liveOn=true;$("live-status").textContent="";$("avatar-bar").classList.add("listening");
  }catch(e){
-  $("live-status").textContent="LIVE VOICE UNAVAILABLE — TAP OR TYPE";
+  console.error("[live]",e);
+  $("live-status").textContent="LIVE VOICE UNAVAILABLE — TAP OR TYPE ("+String(e.message||e).slice(0,80)+")";
   toggleVoice();
  }
 }

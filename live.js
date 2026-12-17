@@ -6,6 +6,7 @@ window.LiveVoice=(function(){
  const unb64=s=>{const bin=atob(s),b=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b;};
  function playPCM(bytes){
   playCtx=playCtx||new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
+  if(playCtx.state==="suspended")playCtx.resume();
   const n=Math.floor(bytes.length/2),buf=playCtx.createBuffer(1,n,24000),ch=buf.getChannelData(0),dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
   for(let i=0;i<n;i++)ch[i]=dv.getInt16(i*2,true)/32768;
   const src=playCtx.createBufferSource();src.buffer=buf;src.connect(playCtx.destination);
@@ -18,18 +19,29 @@ window.LiveVoice=(function(){
   if(!r.ok||!d.token)throw new Error(d.error||"Gemini token unavailable");
   micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});
   ws=new WebSocket(d.ws+"?access_token="+encodeURIComponent(d.token));
+  ws.binaryType="arraybuffer"; // Gemini sends binary frames; default Blob breaks JSON.parse
   await new Promise((resolve,reject)=>{
-   const to=setTimeout(()=>reject(new Error("Gemini Live connect timeout")),12000);
+   let settled=false;
+   const fail=msg=>{if(!settled){settled=true;clearTimeout(to);console.error("[live]",msg);reject(new Error(msg));}};
+   const to=setTimeout(()=>fail("Gemini Live connect timeout (no setupComplete)"),12000);
    ws.onopen=()=>{ws.send(JSON.stringify({setup:d.setup}));};
-   ws.onmessage=ev=>{
-    let m;try{m=JSON.parse(ev.data);}catch(e){return;}
-    if(m.setupComplete){clearTimeout(to);active=true;resolve();}
+   ws.onmessage=async ev=>{
+    let txt=ev.data;
+    if(txt instanceof ArrayBuffer)txt=new TextDecoder().decode(txt);
+    else if(typeof Blob!=="undefined"&&txt instanceof Blob)txt=await txt.text();
+    let m;try{m=JSON.parse(txt);}catch(e){console.error("[live] unparseable frame",String(txt).slice(0,200));return;}
+    if(m.setupComplete&&!settled){settled=true;clearTimeout(to);active=true;resolve();}
     handle(m);
    };
-   ws.onerror=()=>{clearTimeout(to);reject(new Error("Gemini Live connection failed"));};
-   ws.onclose=()=>{if(active){active=false;handlers.onEnd&&handlers.onEnd();}};
+   ws.onerror=()=>fail("Gemini Live connection failed");
+   ws.onclose=ev=>{
+    const detail="closed "+ev.code+(ev.reason?": "+ev.reason:"");
+    if(!settled)fail("Gemini Live "+detail);
+    else if(active){active=false;console.error("[live]",detail);handlers.onEnd&&handlers.onEnd(detail);}
+   };
   });
   audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+  if(audioCtx.state==="suspended")await audioCtx.resume();
   const src=audioCtx.createMediaStreamSource(micStream);
   processor=audioCtx.createScriptProcessor(4096,1,1);
   src.connect(processor);processor.connect(audioCtx.destination);
