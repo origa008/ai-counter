@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AI Counter — Receptionist + Cashier</title>
+<meta name="description" content="Voice AI counter for restaurants, clinics, retail and salons. Preview version.">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v3M12 18v3M5 8a7 7 0 0 1 14 0v8a7 7 0 0 1-14 0z"/><circle cx="9" cy="12" r="1" fill="currentColor"/><circle cx="15" cy="12" r="1" fill="currentColor"/></svg>
+    </span>
+    <div>
+      <strong>AI Counter</strong>
+      <small>Receptionist + Cashier · Preview</small>
+    </div>
+  </div>
+  <nav class="mode-switch" aria-label="Business type" id="modeSwitch"></nav>
+  <div class="top-actions">
+    <button type="button" class="chip" id="langToggle" aria-label="Toggle language">EN / اردو</button>
+    <button type="button" class="chip chip-dark" id="viewToggle">Owner Dashboard</button>
+  </div>
+</header>
+
+<main id="customerView" class="layout">
+  <section class="card talk-card" aria-label="Talk to AI">
+    <div class="biz-head">
+      <div>
+        <h1 id="bizName">—</h1>
+        <p id="bizMeta" class="muted">—</p>
+      </div>
+      <span class="open-badge" id="openBadge">Open</span>
+    </div>
+
+    <div class="messages" id="messages" aria-live="polite"></div>
+
+    <div class="quick-row" id="quickRow"></div>
+
+    <div class="talk-row">
+      <button type="button" class="mic-btn" id="micBtn" aria-label="Tap and speak">
+        <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3"/></svg>
+      </button>
+      <form class="type-form" id="typeForm">
+        <label class="sr-only" for="typeInput">Type your order or question</label>
+        <input id="typeInput" type="text" autocomplete="off" placeholder="Type here… e.g. 2 zinger burger">
+        <button type="submit" class="send-btn">Send</button>
+      </form>
+    </div>
+    <p class="hint" id="voiceHint">Tap the mic and speak — Urdu or English. Typing and touch always work.</p>
+  </section>
+
+  <section class="card catalog-card" aria-label="Menu and services">
+    <h2 id="catalogTitle">Menu</h2>
+    <div class="catalog-grid" id="catalogGrid"></div>
+  </section>
+
+  <aside class="card bill-card" aria-label="Your bill">
+    <h2>Your Bill</h2>
+    <div id="cartLines" class="cart-lines"></div>
+
+    <div id="bookingBox" class="booking-box" hidden>
+      <label for="custName">Your name</label>
+      <input id="custName" type="text" autocomplete="name" placeholder="e.g. Ahmed">
+      <label for="custTime">Preferred time</label>
+      <select id="custTime"></select>
+    </div>
+
+    <dl class="totals">
+      <div><dt>Subtotal</dt><dd id="subTotal">Rs 0</dd></div>
+      <div id="taxRow"><dt id="taxLabel">Tax</dt><dd id="taxTotal">Rs 0</dd></div>
+      <div class="grand"><dt>Total</dt><dd id="grandTotal">Rs 0</dd></div>
+    </dl>
+
+    <fieldset class="pay-methods">
+      <legend>Payment <span class="demo-tag">demo</span></legend>
+      <label><input type="radio" name="pay" value="QR"> QR</label>
+      <label><input type="radio" name="pay" value="Card"> Card</label>
+      <label><input type="radio" name="pay" value="Cash" checked> Cash</label>
+    </fieldset>
+
+    <div id="cashBox" class="cash-box">
+      <label for="cashGiven">Cash given (Rs)</label>
+      <input id="cashGiven" type="number" min="0" inputmode="numeric" placeholder="e.g. 1000">
+      <p class="change-line">Change: <strong id="changeOut">Rs 0</strong></p>
+    </div>
+
+    <button type="button" class="pay-btn" id="payBtn">Confirm &amp; Pay</button>
+    <button type="button" class="ghost-btn" id="clearBtn">Clear bill</button>
+    <p class="hint">Preview only — demo payment, no real money moves.</p>
+  </aside>
+</main>
+
+<main id="dashboardView" class="dashboard" hidden>
+  <div class="dash-head">
+    <h1>Owner Dashboard</h1>
+    <button type="button" class="ghost-btn" id="resetBtn">Reset demo data</button>
+  </div>
+  <section class="stat-grid" aria-label="Today summary">
+    <div class="card stat"><span>Today's sales</span><strong id="statSales">Rs 0</strong></div>
+    <div class="card stat"><span>Orders / bookings</span><strong id="statOrders">0</strong></div>
+    <div class="card stat"><span>Average bill</span><strong id="statAvg">Rs 0</strong></div>
+    <div class="card stat"><span>Top item</span><strong id="statTop">—</strong></div>
+  </section>
+  <div class="dash-cols">
+    <section class="card" aria-label="Live orders">
+      <h2>Live orders</h2>
+      <div id="orderList" class="order-list"></div>
+    </section>
+    <section class="card" aria-label="Catalog settings">
+      <h2 id="editorTitle">Catalog settings</h2>
+      <p class="muted small">Price aur availability yahin se change karein — customer screen foran update hogi.</p>
+      <div id="catalogEditor" class="catalog-editor"></div>
+    </section>
+  </div>
+</main>
+
+<div class="modal-backdrop" id="receiptModal" hidden>
+  <div class="receipt" role="dialog" aria-modal="true" aria-labelledby="receiptTitle">
+    <h2 id="receiptTitle">Receipt</h2>
+    <div id="receiptBody"></div>
+    <div class="receipt-actions">
+      <button type="button" class="pay-btn" id="printBtn">Print receipt</button>
+      <button type="button" class="ghost-btn" id="closeReceiptBtn">Done</button>
+    </div>
+  </div>
+</div>
+
+<footer class="footer">
+  AI Counter preview v1 · Browser voice + demo payment + data saved in this browser.
+  Phase 2: cloud AI voice, real payments, cash hardware, printer/scanner, multi-business backend.
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>
