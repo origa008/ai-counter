@@ -136,6 +136,7 @@ h2{font-size:1.2rem;margin:0 0 14px;font-weight:650}
   position:fixed;inset:0;background:rgba(20,28,12,.45);
   display:grid;place-items:center;padding:18px;z-index:20;
 }
+.modal-backdrop[hidden]{display:none}
 .receipt{background:#fff;border-radius:24px;padding:28px;max-width:430px;width:100%}
 .receipt h2{text-align:center}
 .receipt table{width:100%;border-collapse:collapse;margin:14px 0}
