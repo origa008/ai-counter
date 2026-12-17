@@ -13,8 +13,10 @@ const fareFor=(fare,t)=>Math.round(fare*TIMES[t].factor/100)*100;
 const b64url=b=>Buffer.from(b).toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 let tokenCache=null;
 function env(){
- const p=process.env.FIREBASE_PROJECT_ID,e=process.env.FIREBASE_CLIENT_EMAIL;
- let k=process.env.FIREBASE_PRIVATE_KEY||"";
+ const pick=(...names)=>{for(const n of names)if(process.env[n])return process.env[n];return "";};
+ const p=pick("FIREBASE_PROJECT_ID","PROJECT_ID","project_id");
+ const e=pick("FIREBASE_CLIENT_EMAIL","CLIENT_EMAIL","client_email");
+ let k=pick("FIREBASE_PRIVATE_KEY","PRIVATE_KEY","private_key");
  k=k.replace(/^"|"$/g,"").replace(/\\n/g,"\n");
  if(!p||!e||!k) throw new Error("Firebase env vars missing in Vercel (FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY)");
  return{project:p,email:e,key:k};
