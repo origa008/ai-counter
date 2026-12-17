@@ -40,7 +40,8 @@ if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareF
 if(typeof document!=="undefined"){
 const $=id=>document.getElementById(id);
 let state={route:null,time:0,seats:new Set(),screen:"route"};
-const speak=t=>{try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK";const v=speechSynthesis.getVoices().find(v=>/ur/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}};
+let liveState="off"; // off | connecting | on — browser TTS is fallback only, never with Gemini Live
+const speak=t=>{if(liveState!=="off")return;try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK";const v=speechSynthesis.getVoices().find(v=>/ur/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}};
 function show(name){state.screen=name;document.querySelectorAll(".screen").forEach(el=>el.classList.remove("active"));$("screen-"+name).classList.add("active");window.scrollTo(0,0);}
 
 function renderRoutes(){
@@ -146,6 +147,7 @@ $("type-input").addEventListener("keydown",e=>{if(e.key==="Enter"){handle(e.targ
 // Voice (browser speech — not realtime AI)
 let rec=null,listening=false;
 function toggleVoice(){
+ if(liveState!=="off")return; // Gemini Live owns voice while connecting/active
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SR){speak("Voice is browser mein available nahi. Type kar dein.");return;}
  if(listening){rec.stop();return;}
@@ -156,13 +158,16 @@ function toggleVoice(){
  rec.onresult=e=>handle(e.results[0][0].transcript);
  rec.start();
 }
-let liveOn=false;
 async function toggleLive(){
- if(liveOn){window.LiveVoice.stop();liveOn=false;$("avatar-bar").classList.remove("listening");return;}
+ if(liveState==="connecting")return; // guard double clicks -> one session only
+ if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");return;}
+ liveState="connecting";
+ try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}
+ if(listening&&rec){try{rec.stop();}catch(e){}}
  try{
   $("live-status").textContent="CONNECTING";
   await window.LiveVoice.start({
-   onEnd:()=>{liveOn=false;$("avatar-bar").classList.remove("listening");},
+   onEnd:()=>{liveState="off";$("avatar-bar").classList.remove("listening");},
    onTool:(name,args)=>{
     if(name==="select_route"&&args.city){pickRouteSilent(args.city);
       const deps=TIMES.map((t,i)=>t.label+" "+fmt(fareFor(state.route,i))).join(", ");
@@ -178,8 +183,9 @@ async function toggleLive(){
     return{ok:true};
    }
   });
-  liveOn=true;$("live-status").textContent="";$("avatar-bar").classList.add("listening");
+  liveState="on";$("live-status").textContent="";$("avatar-bar").classList.add("listening");
  }catch(e){
+  liveState="off";
   console.error("[live]",e);
   $("live-status").textContent="LIVE VOICE UNAVAILABLE — TAP OR TYPE ("+String(e.message||e).slice(0,80)+")";
   toggleVoice();
@@ -198,7 +204,7 @@ function goPaySilent(){
  $("pay-seats").textContent=seats.join(", ");
  $("pay-status").textContent="";drawQR();show("pay");
 }
-function resetAll(){if(liveOn){window.LiveVoice.stop();liveOn=false;$("avatar-bar").classList.remove("listening");}reset();}
+function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
 $("done-btn").onclick=resetAll;$("reset-btn").onclick=resetAll;
 $("mic-btn").onclick=toggleLive;$("pill").onclick=toggleLive;
 }
