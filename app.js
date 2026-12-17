@@ -1,5 +1,5 @@
 "use strict";
-/* AI bus ticket counter — Gemini Live voice + Firestore via /api, tap/type + browser-speech fallback. */
+/* AI bus ticket counter — Gemini Live voice only (no browser voice) + Firestore via /api, tap selection silent. */
 const ROUTES=[
  {city:"ISLAMABAD",fare:2800,color:"#c9a8c8",keys:["islamabad","islam abad"]},
  {city:"MULTAN",fare:1900,color:"#c96f2e",keys:["multan"]},
@@ -54,8 +54,7 @@ if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareF
 if(typeof document!=="undefined"){
 const $=id=>document.getElementById(id);
 let state={route:null,time:0,seats:new Set(),screen:"route"};
-let liveState="off"; // off | connecting | on — browser TTS is fallback only, never with Gemini Live
-const speak=t=>{if(liveState!=="off")return;try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK";const v=speechSynthesis.getVoices().find(v=>/ur/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}};
+let liveState="off"; // off | connecting | on — Gemini Live is the only voice
 function show(name){state.screen=name;document.querySelectorAll(".screen").forEach(el=>el.classList.remove("active"));$("screen-"+name).classList.add("active");window.scrollTo(0,0);}
 
 function renderRoutes(){
@@ -80,18 +79,17 @@ function pickRoute(city){
  state.route=ROUTES.find(r=>r.city===city);state.time=0;state.seats=new Set();
  $("route-title").textContent="LAHORE TO "+city;
  refreshBooked();renderTimes();renderSeats();show("time");
- speak(`Lahore se ${city} ki buses subah 9 baje, saarhe gyarah baje, aur dopeher 2 baje available hain. Konsa time chahiye?`);
 }
 function renderTimes(){
  $("times").innerHTML=TIMES.map((t,i)=>`<button class="time-card ${i===state.time?"selected":""}" data-i="${i}">${t.label}<span>${fmt(fareFor(state.route,i))}</span></button>`).join("");
- document.querySelectorAll(".time-card").forEach(b=>b.onclick=()=>pickTime(+b.dataset.i,true));
+ document.querySelectorAll(".time-card").forEach(b=>b.onclick=()=>pickTime(+b.dataset.i));
 }
-function pickTime(i,announce){state.time=i;refreshBooked();renderTimes();renderSeats();if(announce)speak(`${TIMES[i].label} select ho gaya. Konsi seat chahiye? Seat number bata dein.`);}
+function pickTime(i){state.time=i;refreshBooked();renderTimes();renderSeats();}
 function renderSeats(){
  $("seats").innerHTML=Array.from({length:40},(_,i)=>i+1).map(n=>`<button class="seat ${BOOKED.has(n)?"booked":""} ${state.seats.has(n)?"selected":""}" data-n="${n}">${n}</button>`).join("");
  document.querySelectorAll(".seat").forEach(b=>b.onclick=()=>{const n=+b.dataset.n;if(BOOKED.has(n))return;state.seats.has(n)?state.seats.delete(n):state.seats.add(n);renderSeats();});
 }
-$("continue-btn").onclick=()=>{if(!state.seats.size){speak("Pehle seat select karein.");return;}goPay();};
+$("continue-btn").onclick=()=>{if(!state.seats.size)return;goPay();};
 function total(){return fareFor(state.route,state.time)*state.seats.size;}
 const DEMO_MODE=new URLSearchParams(location.search).get("demo")==="1";
 function showPay(){
@@ -128,7 +126,6 @@ async function pay(method){
  if(payState.phase==="booking"){payState.method=method;renderPayMethod(method);return;}
  if(payState.phase==="waiting"){ // switch QR <-> card while waiting
   payState.method=method;payState.deadline=Date.now()+180000;renderPayMethod(method);
-  speak(method==="CARD"?"POS machine par apna card scan kar lein.":"Screen par QR scan kar dein.");
   return;
  }
  const seats=[...state.seats].sort((a,b)=>a-b);
@@ -139,7 +136,7 @@ async function pay(method){
    const r=await fetch("/api/book",{method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify({city:state.route.city,time:TIMES[state.time].label,seats,payment:method})});
    const d=await r.json().catch(()=>({}));
-   if(r.status===409){payState.phase="idle";console.warn("SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER");speak("Ye seat book ho chuki hai, doosri seat select karein.");return;}
+   if(r.status===409){payState.phase="idle";console.warn("SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER");return;}
    if(!r.ok||!d.ok)throw new Error(d.error||"booking failed");
    payState.ticket=d.ticket;
    const k=state.route.city+"|"+TIMES[state.time].label;
@@ -153,7 +150,6 @@ async function pay(method){
  payState.phase="waiting";payState.deadline=Date.now()+180000;
  console.warn(payState.demoLocal?"DEMO BOOKING \u2014 DATABASE NOT CONNECTED":"");
  renderPayMethod(method);
- speak(method==="CARD"?`Total ${total()} rupay. POS machine par apna card scan kar lein.`:`Total ${total()} rupay. Screen par QR scan kar dein, ya card se pay kar lein.`);
  stopPoll();
  payState.poll=setInterval(async()=>{
   if(Date.now()>payState.deadline){stopPoll();payState.phase="idle";
@@ -174,7 +170,7 @@ function paymentDone(){
  try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
  $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
  $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
- show("ticket");speak("Payment ho gayi. Aapki ticket tayyar hai.");
+ show("ticket");
  scheduleTicketReset();
 }
 $("pay-demo").onclick=async()=>{
@@ -193,45 +189,12 @@ $("print-btn").onclick=()=>window.print();
 function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};renderPayMethod("QR");state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
 $("done-btn").onclick=reset;
 
-function handle(text){
- const p=parseInput(text);
- if(state.screen==="route"&&p.route){pickRoute(p.route);
-   if(p.time!==undefined)pickTime(p.time,false);
-   if(p.seats.length){p.seats.forEach(n=>state.seats.add(n));renderSeats();setTimeout(goPay,600);}
-   return;}
- if(state.screen==="time"){
-   if(p.route&&p.route!==state.route.city){pickRoute(p.route);return;}
-   if(p.time!==undefined&&!p.seats.length){pickTime(p.time,true);return;}
-   if(p.time!==undefined)pickTime(p.time,false);
-   if(p.seats.length){p.seats.forEach(n=>state.seats.add(n));renderSeats();speak(`Seat ${p.seats.join(", ")} select ho gayi.`);setTimeout(goPay,700);return;}
-   if(p.time!==undefined)return;
- }
- if(state.screen==="pay"){const t=text.toLowerCase();
-   if(/card/.test(t))pay("CARD");else if(/qr/.test(t))pay("QR");}
-}
-
-// Voice (browser speech — not realtime AI)
-let rec=null,listening=false;
-function toggleVoice(){
- if(liveState!=="off")return; // Gemini Live owns voice while connecting/active
- const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
- if(!SR){speak("Voice is browser mein available nahi. Type kar dein.");return;}
- if(listening){rec.stop();return;}
- rec=new SR();rec.lang="ur-PK";rec.interimResults=false;
- rec.onstart=()=>{listening=true;$("avatar-bar").classList.add("listening");};
- rec.onend=()=>{listening=false;$("avatar-bar").classList.remove("listening");};
- rec.onerror=()=>{listening=false;$("avatar-bar").classList.remove("listening");};
- rec.onresult=e=>handle(e.results[0][0].transcript);
- rec.start();
-}
 async function toggleLive(handoffStream){
  if(liveState==="connecting")return;
  if(!(handoffStream&&handoffStream.getAudioTracks))handoffStream=null;
  stopWatcher();lastActivity=Date.now(); // guard double clicks -> one session only
  if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();return;}
  liveState="connecting";
- try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}
- if(listening&&rec){try{rec.stop();}catch(e){}}
  try{
   console.log("connecting");
   await window.LiveVoice.start({
@@ -248,7 +211,7 @@ async function toggleLive(handoffStream){
         return{ok:true,available:true,city:r.city,departures:TIMES.map((t,i)=>t.label+" "+fmt(fareFor(r,i))).join(", ")};}
       return{ok:true,available:false,city,availableRoutes:ROUTES.map(x=>x.city).join(", ")};}
     if(name==="select_time"&&args.time){const i=TIMES.findIndex(t=>t.label===args.time);
-      if(i>=0){pickTime(i,false);return{ok:true,bookedSeats:[...BOOKED]};}return{ok:false};}
+      if(i>=0){pickTime(i);return{ok:true,bookedSeats:[...BOOKED]};}return{ok:false};}
     if(name==="select_seats"&&args.seats){
       const want=args.seats.map(Number).filter(n=>n>=1&&n<=40);
       const taken=want.filter(n=>BOOKED.has(n));
@@ -267,8 +230,7 @@ async function toggleLive(handoffStream){
   liveState="off";
   if(!autoOn||/superseded/.test(String(e.message||e)))return; // operator tapped pill: auto off
   console.error("[live]",e);
-  console.warn("LIVE VOICE UNAVAILABLE — TAP OR TYPE ("+String(e.message||e).slice(0,80)+")");
-  toggleVoice();
+  console.warn("LIVE VOICE UNAVAILABLE ("+String(e.message||e).slice(0,80)+")");
  }
 }
 function pickRouteSilent(city){
@@ -276,7 +238,7 @@ function pickRouteSilent(city){
  $("route-title").textContent="LAHORE TO "+city;
  refreshBooked();renderTimes();renderSeats();show("time");
 }
-function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
+function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}reset();}
 $("done-btn").onclick=()=>freshCustomer();
 
 // ---- AUTO-START: presence (camera) / voice activity, toggled by avatar pill ----
@@ -422,7 +384,6 @@ async function toggleAuto(){
   autoOn=false;localStorage.setItem("aiCounterAuto","0");
   stopWatcher();clearTimeout(ticketTimer);
   if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}
-  try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}
   reset();renderAuto();
   return;
  }

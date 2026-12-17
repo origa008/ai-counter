@@ -38,8 +38,8 @@ single-use Gemini ephemeral token; the API key stays server-side.
 ## Honest limits
 
 - Gemini Live runs on the free tier (rate-limited) until billing is
-  enabled; if Live fails, the site falls back to browser speech,
-  tap and type, and shows that status on screen.
+  enabled. Gemini Live is the only voice — there is no browser
+  speech/TTS fallback; if Live fails, tap selection still works silently.
 - No real money moves yet: QR is a demo pattern and card needs a real
   POS terminal + bank merchant account calling `/api/payment-status`
   with header `x-payment-secret` matching env `PAYMENT_WEBHOOK_SECRET`.
