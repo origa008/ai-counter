@@ -1,23 +1,31 @@
-# AI Bus Ticket Counter (Preview)
+# AI Bus Ticket Counter
 
 Voice-first ticket counter for bus companies in Pakistan. The customer
-speaks the destination, the AI auto-selects the route, speaks the
-available departure times, auto-selects the time and seat number from
-the customer's reply, then guides payment by QR or card on screen and
-prints the ticket. Tapping also works at every step.
+talks to Gemini Live, the AI auto-selects route, departure time and seat
+on screen, then guides payment by QR or card and prints the ticket.
+Tapping and typing also work at every step.
 
 - Customer screen: `index.html`
 - Owner dashboard: `admin.html` (separate page, never shown to customers)
+- API (Vercel serverless, `api/`): `GET /api/routes`,
+  `POST /api/book` (Firestore seat-lock, no double-booking),
+  `GET /api/admin`, `POST /api/gemini-token` (ephemeral Gemini Live token)
 
-## Preview limits (honest)
+## Data and keys
 
-- Voice is the browser Web Speech API (ur-PK), **not** realtime AI
-  (OpenAI Realtime / Gemini Live is Phase 2). Best in Chrome.
-- Payment is a demo (QR pattern + simulated processing), no real
-  JazzCash/Easypaisa/card integration yet. Cash handling is a later phase.
-- Bookings are stored in browser `localStorage` only — no cloud
-  database, no owner login, no multi-terminal sync yet.
-- Routes, times and fares are sample data.
+Bookings, routes and seat locks live in Firestore. All credentials are
+read from Vercel environment variables only — never in code or repo:
+`GEMINI_API_KEY`, `FIREBASE_PROJECT_ID`, `FIREBASE_CLIENT_EMAIL`,
+`FIREBASE_PRIVATE_KEY`. The browser only receives a short-lived,
+single-use Gemini ephemeral token; the API key stays server-side.
 
-Static site, no build step: `index.html`, `admin.html`, `styles.css`,
-`app.js`.
+## Honest limits
+
+- Gemini Live runs on the free tier (rate-limited) until billing is
+  enabled; if Live fails, the site falls back to browser speech,
+  tap and type, and shows that status on screen.
+- Payment is still a demo (QR pattern + simulated processing), but the
+  booking itself is real and saved to Firestore with seat locking.
+  No real JazzCash/Easypaisa/card integration yet; cash is a later phase.
+- Admin page has no owner login yet — it is a separate URL only.
+- Routes, times and fares are sample data, seeded into Firestore.

@@ -12,8 +12,8 @@
 <main class="wrap">
   <h1>INSIGHTS</h1>
   <div class="stats">
-    <div><p class="label" style="margin:0">TOTAL SALES</p><p class="num" id="stat-sales">RS 3,84,500</p></div>
-    <div><p class="label" style="margin:0">TICKETS</p><p class="num" id="stat-tickets">214</p></div>
+    <div><p class="label" style="margin:0">TOTAL SALES</p><p class="num" id="stat-sales">—</p></div>
+    <div><p class="label" style="margin:0">TICKETS</p><p class="num" id="stat-tickets">—</p></div>
   </div>
 
   <div class="legend">
@@ -52,19 +52,20 @@
 </div>
 <script>
 "use strict";
-const fmt=n=>"RS "+n.toLocaleString("en-IN");
-const seed=[
- {customer:"AHMED RAZA",route:"LAHORE TO ISLAMABAD",fare:5600,status:"PAID"},
- {customer:"FATIMA NOOR",route:"LAHORE TO MULTAN",fare:1900,status:"PAID"},
- {customer:"USMAN ALI",route:"LAHORE TO KARACHI",fare:9400,status:"BOARDING"}
-];
-let demo=[];try{demo=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");}catch(e){}
-const rows=[...demo,...seed];
-document.getElementById("rows").innerHTML=rows.map(r=>`<tr><td>${r.customer}</td><td>${r.route}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${r.status}</span></td></tr>`).join("");
-const demoSales=demo.reduce((a,b)=>a+(b.fare||0),0);
-const demoTickets=demo.reduce((a,b)=>a+String(b.seats||"").split("-").filter(Boolean).length,0);
-document.getElementById("stat-sales").textContent=fmt(384500+demoSales);
-document.getElementById("stat-tickets").textContent=214+demoTickets;
+const fmt=n=>"RS "+Number(n||0).toLocaleString("en-IN");
+const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function render(rows,sales,tickets){
+ document.getElementById("rows").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.customer)}</td><td>${esc(r.route)}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${esc(r.status)}</span></td></tr>`).join(""):'<tr><td colspan="4">NO BOOKINGS YET</td></tr>';
+ document.getElementById("stat-sales").textContent=fmt(sales);
+ document.getElementById("stat-tickets").textContent=tickets;
+}
+fetch("/api/admin").then(r=>r.json()).then(d=>{
+ if(!d.ok)throw new Error(d.error||"api");
+ render(d.bookings,d.totalSales,d.tickets);
+}).catch(()=>{
+ let demo=[];try{demo=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");}catch(e){}
+ render(demo,demo.reduce((a,b)=>a+(b.fare||0),0),demo.length);
+});
 </script>
 </body>
 </html>
