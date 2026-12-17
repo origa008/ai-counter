@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>INSIGHTS</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main class="wrap">
+  <h1>INSIGHTS</h1>
+  <div class="stats">
+    <div><p class="label" style="margin:0">TOTAL SALES</p><p class="num" id="stat-sales">RS 3,84,500</p></div>
+    <div><p class="label" style="margin:0">TICKETS</p><p class="num" id="stat-tickets">214</p></div>
+  </div>
+
+  <div class="legend">
+    <span class="all">ALL</span>
+    <span><i style="background:#c9a8c8"></i>ISLAMABAD</span>
+    <span><i style="background:#173f3a"></i>MULTAN</span>
+    <span><i style="background:#7d94c4"></i>KARACHI</span>
+    <span><i style="background:#c96f2e"></i>FAISALABAD</span>
+  </div>
+
+  <svg class="chart" viewBox="0 0 1100 340" role="img" aria-label="PROGRESS">
+    <g stroke="#eee"><line x1="0" y1="60" x2="1100" y2="60"/><line x1="0" y1="140" x2="1100" y2="140"/><line x1="0" y1="220" x2="1100" y2="220"/><line x1="0" y1="300" x2="1100" y2="300"/></g>
+    <path d="M0,300 L0,250 C180,235 300,205 470,195 C640,185 760,150 1100,140 L1100,300 Z" fill="#b7c3ad"/>
+    <path d="M0,250 C180,235 300,205 470,195 C640,185 760,150 1100,140 L1100,175 C760,185 620,215 460,222 C300,230 170,258 0,268 Z" fill="#c96f2e"/>
+    <path d="M0,238 C200,222 340,185 520,178 C700,170 840,140 1100,132 L1100,158 C840,166 690,192 510,200 C330,208 180,240 0,252 Z" fill="#7d94c4"/>
+    <path d="M0,225 C220,205 380,160 560,152 C740,145 880,118 1100,112 L1100,140 C880,148 730,172 550,180 C370,188 200,225 0,240 Z" fill="#173f3a"/>
+    <path d="M0,208 C240,188 420,140 600,132 C780,125 920,102 1100,98 L1100,118 C920,124 770,146 590,154 C410,162 220,205 0,222 Z" fill="#c9a8c8"/>
+    <path d="M0,285 C300,282 520,278 700,150 C820,90 960,70 1100,55" fill="none" stroke="#111" stroke-width="1.2"/>
+    <line x1="700" y1="40" x2="700" y2="300" stroke="#111" stroke-width="0.8"/>
+    <g><rect x="706" y="52" width="92" height="48" rx="4" fill="#173f3a"/><text x="718" y="74" fill="#fff" font-size="17">12%</text><text x="718" y="92" fill="#fff" font-size="10" letter-spacing="1">GROWTH</text></g>
+    <g fill="#8a8a8a" font-size="11"><text x="0" y="325">1</text><text x="180" y="325">4</text><text x="360" y="325">7</text><text x="540" y="325">10</text><text x="695" y="325">14</text><text x="880" y="325">17</text><text x="1075" y="325">21</text></g>
+  </svg>
+
+  <table>
+    <thead><tr><th>CUSTOMER</th><th>ROUTE</th><th>FARE</th><th>STATUS</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+</main>
+
+<div class="avatar-bar">
+  <button class="round" aria-label="CAMERA"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg></button>
+  <button class="round" aria-label="VIDEO"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
+  <button class="pill" aria-label="TALK"></button>
+  <button class="round" aria-label="MIC"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+  <button class="round" aria-label="RESET"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+</div>
+<script>
+"use strict";
+const fmt=n=>"RS "+n.toLocaleString("en-IN");
+const seed=[
+ {customer:"AHMED RAZA",route:"LAHORE TO ISLAMABAD",fare:5600,status:"PAID"},
+ {customer:"FATIMA NOOR",route:"LAHORE TO MULTAN",fare:1900,status:"PAID"},
+ {customer:"USMAN ALI",route:"LAHORE TO KARACHI",fare:9400,status:"BOARDING"}
+];
+let demo=[];try{demo=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");}catch(e){}
+const rows=[...demo,...seed];
+document.getElementById("rows").innerHTML=rows.map(r=>`<tr><td>${r.customer}</td><td>${r.route}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${r.status}</span></td></tr>`).join("");
+const demoSales=demo.reduce((a,b)=>a+(b.fare||0),0);
+const demoTickets=demo.reduce((a,b)=>a+String(b.seats||"").split("-").filter(Boolean).length,0);
+document.getElementById("stat-sales").textContent=fmt(384500+demoSales);
+document.getElementById("stat-tickets").textContent=214+demoTickets;
+</script>
+</body>
+</html>

@@ -1,309 +1,131 @@
 "use strict";
-/*
-  AI Counter — Bus Ticket (preview).
-  Voice: browser Web Speech API (recognition + synthesis), Urdu/English.
-  Intent: deterministic local matching against route data.
-  Payment: demo only. Bookings persist in localStorage.
-*/
-
-const ROUTES = {
-  ISLAMABAD:  { aliases: ["islamabad", "اسلام آباد", "pindi", "rawalpindi", "راولپنڈی"],
-    departures: [ { time: "9:00 AM", fare: 2800 }, { time: "11:30 AM", fare: 2200 }, { time: "2:00 PM", fare: 1600 } ] },
-  MULTAN:     { aliases: ["multan", "ملتان"],
-    departures: [ { time: "8:00 AM", fare: 1900 }, { time: "12:30 PM", fare: 1600 }, { time: "4:00 PM", fare: 1300 } ] },
-  KARACHI:    { aliases: ["karachi", "کراچی"],
-    departures: [ { time: "8:00 PM", fare: 4700 }, { time: "10:00 PM", fare: 4200 }, { time: "6:00 AM", fare: 3800 } ] },
-  FAISALABAD: { aliases: ["faisalabad", "فیصل آباد"],
-    departures: [ { time: "7:30 AM", fare: 1100 }, { time: "11:00 AM", fare: 950 }, { time: "3:30 PM", fare: 800 } ] },
-  PESHAWAR:   { aliases: ["peshawar", "پشاور"],
-    departures: [ { time: "6:30 AM", fare: 2400 }, { time: "10:30 AM", fare: 2100 }, { time: "5:00 PM", fare: 1800 } ] },
-};
-const SEAT_COUNT = 24;
-const STORAGE_KEY = "aiCounterBusBookings";
-const SEED_BOOKINGS = [
-  { ticket: 5821, route: "LAHORE TO ISLAMABAD", time: "9:00 AM", seats: "12-13", total: 5600, status: "PAID" },
-  { ticket: 5820, route: "LAHORE TO MULTAN", time: "10:30 AM", seats: "5", total: 1900, status: "PAID" },
-  { ticket: 5819, route: "LAHORE TO KARACHI", time: "8:00 PM", seats: "21-22", total: 9400, status: "BOARDING" },
+/* AI bus ticket counter — preview. Browser speech only, demo payment, localStorage. */
+const ROUTES=[
+ {city:"ISLAMABAD",fare:2800,color:"#c9a8c8",keys:["islamabad","islam abad"]},
+ {city:"MULTAN",fare:1900,color:"#c96f2e",keys:["multan"]},
+ {city:"KARACHI",fare:4700,color:"#7d94c4",keys:["karachi"]},
+ {city:"FAISALABAD",fare:1200,color:"#173f3a",keys:["faisalabad","faisal abad"]},
+ {city:"PESHAWAR",fare:3100,color:"#b7c3ad",keys:["peshawar"]}
 ];
-const BASE_SALES = 384500, BASE_TICKETS = 214;
+const TIMES=[{label:"9:00 AM",factor:1},{label:"11:30 AM",factor:0.786},{label:"2:00 PM",factor:0.571}];
+const BOOKED=new Set([4,6,11,14,20,24,27,31,37]);
+const NUM={ek:1,one:1,do:2,two:2,teen:3,three:3,char:4,four:4,paanch:5,panch:5,five:5,chhe:6,chay:6,six:6,saat:7,seven:7,aath:8,eight:8,nau:9,nine:9,das:10,ten:10,gyarah:11,eleven:11,barah:12,twelve:12,terah:13,thirteen:13,chaudah:14,fourteen:14,pandrah:15,fifteen:15,solah:16,sixteen:16,satrah:17,seventeen:17,atharah:18,eighteen:18,unnis:19,nineteen:19,bees:20,twenty:20,ikkees:21,baees:22,teees:23,chaubees:24,pachees:25,chhabbees:26,sattaees:27,athaaees:28,untees:29,tees:30,thirty:30};
+const fmt=n=>"RS "+n.toLocaleString("en-IN");
+const fareFor=(route,t)=>Math.round(route.fare*TIMES[t].factor/100)*100;
 
-const state = { destination: null, departureIndex: 0, seats: new Set(), wantedSeats: 0, ticketNo: null };
-
-const $ = (id) => document.getElementById(id);
-const fmt = (n) => "RS " + n.toLocaleString("en-PK");
-
-function showScreen(name) {
-  document.querySelectorAll(".screen").forEach((s) => s.classList.remove("active"));
-  $("screen-" + name).classList.add("active");
-  window.scrollTo(0, 0);
+function parseInput(raw){
+ const s=" "+String(raw||"").toLowerCase().replace(/[^a-z0-9: ]/g," ")+" ";
+ const out={};
+ for(const r of ROUTES) if(r.keys.some(k=>s.includes(k))) out.route=r.city;
+ // time
+ if(/11\s*:\s*30|gyarah|eleven/.test(s)) out.time=1;
+ else if(/\b2\s*:\s*00\b|\b14\b|do baje|two o|2 baje|2 pm/.test(s)) out.time=2;
+ else if(/\b9\b|nau baje|nine|9 baje|9 am/.test(s)) out.time=0;
+ // seats: numbers after "seat", else standalone numbers that are not the time
+ const seatNums=[];
+ const seatPart=s.split("seat")[1];
+ const scan=(txt)=>{ if(!txt)return;
+   (txt.match(/\d+/g)||[]).forEach(d=>{const n=+d; if(n>=1&&n<=40)seatNums.push(n);});
+   txt.split(/\s+/).forEach(w=>{ if(NUM[w]&&NUM[w]>=1&&NUM[w]<=40)seatNums.push(NUM[w]); });
+ };
+ if(seatPart!==undefined) scan(seatPart);
+ else if(out.time===undefined && !out.route) scan(s);
+ else if(out.time!==undefined){ const rest=s.replace(/11\s*:\s*30/g," ").replace(/\b(9|2|14)\b/g," "); if(/seat/.test(s))scan(rest); }
+ out.seats=[...new Set(seatNums)].filter(n=>!BOOKED.has(n));
+ return out;
 }
-function setStatus(text) { $("statusPill").textContent = text; }
+if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareFor,ROUTES,TIMES};}
 
-function speak(text) {
-  try {
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = /[؀-ۿ]/.test(text) ? "ur-PK" : "en-US";
-    u.rate = 1;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  } catch (e) { /* voice is optional */ }
+if(typeof document!=="undefined"){
+const $=id=>document.getElementById(id);
+let state={route:null,time:0,seats:new Set(),screen:"route"};
+const speak=t=>{try{const u=new SpeechSynthesisUtterance(t);u.lang="ur-PK";const v=speechSynthesis.getVoices().find(v=>/ur/i.test(v.lang));if(v)u.voice=v;speechSynthesis.cancel();speechSynthesis.speak(u);}catch(e){}};
+function show(name){state.screen=name;document.querySelectorAll(".screen").forEach(el=>el.classList.remove("active"));$("screen-"+name).classList.add("active");window.scrollTo(0,0);}
+
+$("routes").innerHTML=ROUTES.map(r=>`<button class="card" data-city="${r.city}"><span class="dot" style="background:${r.color}"></span><span class="city">${r.city}</span><span class="fare">${fmt(r.fare)}</span></button>`).join("");
+document.querySelectorAll("#routes .card").forEach(b=>b.onclick=()=>pickRoute(b.dataset.city));
+
+function pickRoute(city){
+ state.route=ROUTES.find(r=>r.city===city);state.time=0;state.seats=new Set();
+ $("route-title").textContent="LAHORE TO "+city;
+ renderTimes();renderSeats();show("time");
+ speak(`Lahore se ${city} ki buses subah 9 baje, saarhe gyarah baje, aur dopeher 2 baje available hain. Konsa time chahiye?`);
 }
-
-/* ---------- parsing ---------- */
-const NUM_WORDS = { ek: 1, aik: 1, one: 1, do: 2, two: 2, teen: 3, three: 3, char: 4, chaar: 4, four: 4,
-  paanch: 5, panch: 5, five: 5, chhe: 6, six: 6, saat: 7, seven: 7, aath: 8, eight: 8 };
-
-function parseUtterance(raw) {
-  const text = " " + String(raw || "").toLowerCase().trim() + " ";
-  let destination = null;
-  for (const [city, data] of Object.entries(ROUTES)) {
-    if (data.aliases.some((a) => text.includes(a))) { destination = city; break; }
-  }
-  let seats = 0;
-  const seatMatch = text.match(/(\d+)\s*(seat|seats|ticket|tickets|banday|bande|log|آدمی|سیٹ)/);
-  if (seatMatch) seats = parseInt(seatMatch[1], 10);
-  if (!seats) {
-    for (const [word, n] of Object.entries(NUM_WORDS)) {
-      if (new RegExp("\\b" + word + "\\b[^.]*\\b(seat|seats|ticket|tickets)\\b").test(text) ||
-          new RegExp("\\b(seat|seats|ticket|tickets)\\b[^.]*\\b" + word + "\\b").test(text)) { seats = n; break; }
-    }
-  }
-  let hour = null;
-  for (const m of text.matchAll(/(\d{1,2})(?::(\d{2}))?\s*(am|pm|baje|bajay|بجے)?/g)) {
-    if (!m[3] && !m[2]) continue;
-    hour = parseInt(m[1], 10);
-    if (m[3] === "pm" && hour < 12) hour += 12;
-    if (m[3] === "am" && hour === 12) hour = 0;
-    break;
-  }
-  return { destination, seats, hour };
+function renderTimes(){
+ $("times").innerHTML=TIMES.map((t,i)=>`<button class="time-card ${i===state.time?"selected":""}" data-i="${i}">${t.label}<span>${fmt(fareFor(state.route,i))}</span></button>`).join("");
+ document.querySelectorAll(".time-card").forEach(b=>b.onclick=()=>pickTime(+b.dataset.i,true));
 }
-
-function pickDeparture(city, hour) {
-  const deps = ROUTES[city].departures;
-  if (hour === null) return 0;
-  let best = 0, bestDiff = Infinity;
-  deps.forEach((d, i) => {
-    const m = d.time.match(/(\d+):(\d+)\s*(AM|PM)/);
-    let h = parseInt(m[1], 10);
-    if (m[3] === "PM" && h < 12) h += 12;
-    if (m[3] === "AM" && h === 12) h = 0;
-    const diff = Math.abs(h - hour);
-    if (diff < bestDiff) { bestDiff = diff; best = i; }
-  });
-  return best;
+function pickTime(i,announce){state.time=i;renderTimes();if(announce)speak(`${TIMES[i].label} select ho gaya. Konsi seat chahiye? Seat number bata dein.`);}
+function renderSeats(){
+ $("seats").innerHTML=Array.from({length:40},(_,i)=>i+1).map(n=>`<button class="seat ${BOOKED.has(n)?"booked":""} ${state.seats.has(n)?"selected":""}" data-n="${n}">${n}</button>`).join("");
+ document.querySelectorAll(".seat").forEach(b=>b.onclick=()=>{const n=+b.dataset.n;if(BOOKED.has(n))return;state.seats.has(n)?state.seats.delete(n):state.seats.add(n);renderSeats();});
 }
-
-function handleUtterance(raw) {
-  const { destination, seats, hour } = parseUtterance(raw);
-  if (!destination) {
-    setStatus("SAMAJH NAHI AAYA");
-    speak("Maazrat, kahan jana hai? Islamabad, Multan, Karachi, Faisalabad ya Peshawar?");
-    return;
-  }
-  state.wantedSeats = seats || 0;
-  chooseDestination(destination, pickDeparture(destination, hour));
+$("continue-btn").onclick=()=>{if(!state.seats.size){speak("Pehle seat select karein.");return;}goPay();};
+function total(){return fareFor(state.route,state.time)*state.seats.size;}
+function goPay(){
+ const seats=[...state.seats].sort((a,b)=>a-b);
+ $("pay-total").textContent=fmt(total());
+ $("pay-route").textContent="LAHORE TO "+state.route.city;
+ $("pay-time").textContent=TIMES[state.time].label;
+ $("pay-seats").textContent=seats.join(", ");
+ $("pay-status").textContent="";
+ drawQR();show("pay");
+ speak(`Total ${total()} rupay. Payment ke liye screen par QR ya card se pay kar dein.`);
 }
-
-/* ---------- flow ---------- */
-function chooseDestination(city, departureIndex) {
-  state.destination = city;
-  state.departureIndex = departureIndex || 0;
-  state.seats = new Set();
-  $("routeHeadline").textContent = "LAHORE TO " + city;
-  renderDepartures();
-  showScreen("route");
-  const d = ROUTES[city].departures[state.departureIndex];
-  speak("Lahore to " + city + ". " + d.time + " wali bus, " + d.fare + " rupay per seat. Time choose kar lein.");
+function drawQR(){
+ const c=$("qr"),x=c.getContext("2d"),n=25,s=c.width/n;let seed=total()+state.seats.size*97;
+ const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
+ x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#111";
+ for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(rnd()>0.52)x.fillRect(i*s,j*s,s,s);
+ const eye=(a,b)=>{x.fillStyle="#111";x.fillRect(a*s,b*s,7*s,7*s);x.fillStyle="#fff";x.fillRect((a+1)*s,(b+1)*s,5*s,5*s);x.fillStyle="#111";x.fillRect((a+2)*s,(b+2)*s,3*s,3*s);};
+ eye(0,0);eye(n-7,0);eye(0,n-7);
 }
-
-function renderDepartures() {
-  const wrap = $("departureRows");
-  wrap.innerHTML = "";
-  ROUTES[state.destination].departures.forEach((d, i) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "option-row" + (i === state.departureIndex ? " selected" : "");
-    btn.innerHTML = "<span>" + d.time + "</span><span class='fare'>" + fmt(d.fare) + "</span>";
-    btn.addEventListener("click", () => { state.departureIndex = i; renderDepartures(); });
-    wrap.appendChild(btn);
-  });
+function pay(){
+ $("pay-status").textContent="PROCESSING";
+ setTimeout(()=>{
+  const seats=[...state.seats].sort((a,b)=>a-b);
+  const no="TKT-"+Math.floor(100000+Math.random()*900000);
+  const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
+  try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
+  $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
+  $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
+  show("ticket");speak("Payment ho gayi. Aapki ticket tayyar hai.");
+ },1200);
 }
+$("pay-qr").onclick=pay;$("pay-card").onclick=pay;
+$("print-btn").onclick=()=>window.print();
+function reset(){state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
+$("done-btn").onclick=reset;$("reset-btn").onclick=reset;
 
-function bookedSeats() {
-  // deterministic demo occupancy per route + departure
-  const seed = state.destination.length * 7 + state.departureIndex * 13;
-  const booked = new Set();
-  for (let i = 1; i <= SEAT_COUNT; i++) if ((i * seed) % 5 === 0) booked.add(i);
-  return booked;
+function handle(text){
+ const p=parseInput(text);
+ if(state.screen==="route"&&p.route){pickRoute(p.route);
+   if(p.time!==undefined)pickTime(p.time,false);
+   if(p.seats.length){p.seats.forEach(n=>state.seats.add(n));renderSeats();setTimeout(goPay,600);}
+   return;}
+ if(state.screen==="time"){
+   if(p.route&&p.route!==state.route.city){pickRoute(p.route);return;}
+   if(p.time!==undefined&&!p.seats.length){pickTime(p.time,true);return;}
+   if(p.time!==undefined)pickTime(p.time,false);
+   if(p.seats.length){p.seats.forEach(n=>state.seats.add(n));renderSeats();speak(`Seat ${p.seats.join(", ")} select ho gayi.`);setTimeout(goPay,700);return;}
+   if(p.time!==undefined)return;
+ }
+ if(state.screen==="pay"&&/qr|card|pay/.test(text.toLowerCase()))pay();
 }
+$("type-input").addEventListener("keydown",e=>{if(e.key==="Enter"){handle(e.target.value);e.target.value="";}});
 
-function renderSeats() {
-  const grid = $("seatGrid");
-  const booked = bookedSeats();
-  grid.innerHTML = "";
-  for (let i = 1; i <= SEAT_COUNT; i++) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.textContent = i;
-    btn.className = "seat" + (booked.has(i) ? " booked" : "") + (state.seats.has(i) ? " selected" : "");
-    btn.disabled = booked.has(i);
-    btn.setAttribute("aria-label", "Seat " + i);
-    btn.addEventListener("click", () => {
-      state.seats.has(i) ? state.seats.delete(i) : state.seats.add(i);
-      renderSeats();
-    });
-    grid.appendChild(btn);
-  }
-  $("seatHeadline").textContent = state.seats.size
-    ? state.seats.size + (state.seats.size === 1 ? " SEAT" : " SEATS")
-    : "SEAT CHOOSE KAREIN";
-  $("seatNext").disabled = state.seats.size === 0;
+// Voice (browser speech — not realtime AI)
+let rec=null,listening=false;
+function toggleVoice(){
+ const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SR){speak("Voice is browser mein available nahi. Type kar dein.");return;}
+ if(listening){rec.stop();return;}
+ rec=new SR();rec.lang="ur-PK";rec.interimResults=false;
+ rec.onstart=()=>{listening=true;$("avatar-bar").classList.add("listening");};
+ rec.onend=()=>{listening=false;$("avatar-bar").classList.remove("listening");};
+ rec.onerror=()=>{listening=false;$("avatar-bar").classList.remove("listening");};
+ rec.onresult=e=>handle(e.results[0][0].transcript);
+ rec.start();
 }
-
-function currentDeparture() { return ROUTES[state.destination].departures[state.departureIndex]; }
-function currentTotal() { return currentDeparture().fare * state.seats.size; }
-
-function renderPayment() {
-  $("payTotal").textContent = fmt(currentTotal());
-  drawQR($("qrCanvas"), state.destination + currentDeparture().time + [...state.seats].join(",") + currentTotal());
-  speak("Total " + currentTotal() + " rupay. QR scan kar lein ya card se pay karein.");
+$("mic-btn").onclick=toggleVoice;$("pill").onclick=toggleVoice;
 }
-
-function drawQR(canvas, seedText) {
-  const ctx = canvas.getContext("2d");
-  const cells = 25, size = canvas.width / cells;
-  let seed = 0;
-  for (const ch of seedText) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
-  const rand = () => { seed = (seed * 1103515245 + 12345) >>> 0; return seed / 4294967296; };
-  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#000";
-  for (let y = 0; y < cells; y++) for (let x = 0; x < cells; x++) {
-    if (rand() > 0.52) ctx.fillRect(x * size, y * size, size, size);
-  }
-  const finder = (fx, fy) => {
-    ctx.fillStyle = "#fff"; ctx.fillRect(fx * size, fy * size, size * 7, size * 7);
-    ctx.fillStyle = "#000"; ctx.fillRect(fx * size, fy * size, size * 7, size * 7);
-    ctx.fillStyle = "#fff"; ctx.fillRect((fx + 1) * size, (fy + 1) * size, size * 5, size * 5);
-    ctx.fillStyle = "#000"; ctx.fillRect((fx + 2) * size, (fy + 2) * size, size * 3, size * 3);
-  };
-  finder(0, 0); finder(cells - 7, 0); finder(0, cells - 7);
-}
-
-function loadBookings() {
-  try { return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; } catch (e) { return []; }
-}
-function saveBooking(booking) {
-  const all = loadBookings();
-  all.unshift(booking);
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(all)); } catch (e) { /* demo */ }
-}
-
-function pay(method) {
-  $("payTotal").textContent = "PROCESSING";
-  document.querySelectorAll(".pay-btn").forEach((b) => { b.disabled = true; });
-  setTimeout(() => {
-    document.querySelectorAll(".pay-btn").forEach((b) => { b.disabled = false; });
-    const seats = [...state.seats].sort((a, b) => a - b);
-    state.ticketNo = 5822 + loadBookings().length;
-    saveBooking({
-      ticket: state.ticketNo,
-      route: "LAHORE TO " + state.destination,
-      time: currentDeparture().time,
-      seats: seats.join(", "),
-      total: currentTotal(),
-      status: "PAID",
-    });
-    $("ticketRoute").textContent = "LAHORE TO " + state.destination;
-    $("ticketTime").textContent = currentDeparture().time;
-    $("ticketSeats").textContent = "SEATS " + seats.join(", ");
-    $("ticketNo").textContent = "TICKET " + state.ticketNo;
-    $("ticketTotal").textContent = fmt(currentTotal());
-    showScreen("ticket");
-    speak("Payment ho gaya. Ticket ready hai, print kar lein.");
-  }, 1100);
-}
-
-function resetFlow() {
-  state.destination = null; state.departureIndex = 0; state.seats = new Set(); state.wantedSeats = 0;
-  setStatus("AI SUN RAHA HAI");
-  showScreen("talk");
-}
-
-/* ---------- dashboard ---------- */
-function renderDashboard() {
-  const mine = loadBookings();
-  const rows = [...mine, ...SEED_BOOKINGS];
-  $("bookingRows").innerHTML = rows.map((b) =>
-    "<tr><td>" + b.ticket + "</td><td>" + b.route + "</td><td>" + b.time + "</td><td>" +
-    b.seats + "</td><td>" + fmt(b.total) + "</td><td><span class='status-pill'>" + b.status + "</span></td></tr>"
-  ).join("");
-  const extraSales = mine.reduce((s, b) => s + b.total, 0);
-  const extraTickets = mine.reduce((s, b) => s + String(b.seats).split(",").length, 0);
-  $("statSales").textContent = fmt(BASE_SALES + extraSales);
-  $("statTickets").textContent = BASE_TICKETS + extraTickets;
-}
-
-/* ---------- voice ---------- */
-let recognition = null;
-function startListening() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    setStatus("VOICE NAHI — TAP KAREIN");
-    speak("Voice is browser mein available nahi. City tap kar lein.");
-    return;
-  }
-  if (recognition) { recognition.stop(); return; }
-  recognition = new SR();
-  recognition.lang = "ur-PK";
-  recognition.interimResults = false;
-  recognition.onstart = () => { document.body.classList.add("listening"); setStatus("AI SUN RAHA HAI"); };
-  recognition.onresult = (e) => {
-    const text = e.results[0][0].transcript;
-    setStatus(text.toUpperCase());
-    handleUtterance(text);
-  };
-  recognition.onerror = () => setStatus("PHIR SE BOLEIN");
-  recognition.onend = () => { document.body.classList.remove("listening"); recognition = null; };
-  recognition.start();
-}
-
-/* ---------- wire up ---------- */
-function init() {
-  const cityWrap = $("cityRows");
-  Object.keys(ROUTES).forEach((city) => {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.className = "city-row";
-    btn.innerHTML = "<span>" + city + "</span><span>" + fmt(ROUTES[city].departures[0].fare) + "</span>";
-    btn.addEventListener("click", () => chooseDestination(city, 0));
-    cityWrap.appendChild(btn);
-  });
-
-  document.querySelectorAll(".mic-btn").forEach((b) => b.addEventListener("click", startListening));
-  $("resetBtn").addEventListener("click", resetFlow);
-  $("typeForm").addEventListener("submit", (e) => {
-    e.preventDefault();
-    handleUtterance($("typeInput").value);
-    $("typeInput").value = "";
-  });
-  $("routeNext").addEventListener("click", () => { renderSeats(); showScreen("seats"); });
-  $("seatNext").addEventListener("click", () => { renderPayment(); showScreen("pay"); });
-  document.querySelectorAll("[data-pay]").forEach((b) =>
-    b.addEventListener("click", () => pay(b.dataset.pay)));
-  $("printBtn").addEventListener("click", () => window.print());
-  $("doneBtn").addEventListener("click", resetFlow);
-
-  $("ownerToggle").addEventListener("click", () => {
-    const dash = $("dashboardView");
-    const showing = !dash.hidden;
-    dash.hidden = showing;
-    $("customerView").hidden = !showing;
-    $("ownerToggle").hidden = !showing;
-    if (!showing) renderDashboard();
-  });
-  $("backBtn").addEventListener("click", () => $("ownerToggle").click());
-}
-
-if (typeof document !== "undefined") document.addEventListener("DOMContentLoaded", init);
-if (typeof module !== "undefined") module.exports = { parseUtterance, pickDeparture, ROUTES };
