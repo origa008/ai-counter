@@ -22,7 +22,7 @@ module.exports=async(req,res)=>{
   }));
   writes.push({update:{name:docName("bookings",ticket),
    fields:fields({customer:String(b.customer||"CUSTOMER").slice(0,60),city,route:"LAHORE TO "+city,
-     time:TIMES[timeIdx].label,seats,seatsText:seats.join(", "),fare:total,total,status:"PAID",
+     time:TIMES[timeIdx].label,seats,seatsText:seats.join(", "),fare:total,total,status:"PENDING_PAYMENT",
      payment:String(b.payment||"QR"),ticket,at:now})},
    currentDocument:{exists:false}});
   try{
@@ -32,6 +32,6 @@ module.exports=async(req,res)=>{
     return send(res,409,{ok:false,error:"Seat already booked. Choose another seat."});
    throw e;
   }
-  send(res,200,{ok:true,ticket,city,time:TIMES[timeIdx].label,seats,total,status:"PAID"});
+  send(res,200,{ok:true,ticket,city,time:TIMES[timeIdx].label,seats,total,status:"PENDING_PAYMENT"});
  }catch(e){send(res,500,{ok:false,error:String(e.message||e)});}
 };

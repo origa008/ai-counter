@@ -66,6 +66,7 @@ window.LiveVoice=(function(){
   ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"(customer arrived at counter)"}]}],turnComplete:true}}));
  }
  function handle(m){
+  if((m.serverContent||m.toolCall)&&handlers.onActivity)handlers.onActivity();
   if(m.serverContent&&m.serverContent.modelTurn){
    for(const p of m.serverContent.modelTurn.parts||[]){
     if(p.inlineData&&p.inlineData.data)playPCM(unb64(p.inlineData.data));

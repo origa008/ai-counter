@@ -8,8 +8,15 @@ Tapping and typing also work at every step.
 - Customer screen: `index.html`
 - Owner dashboard: `admin.html` (separate page, never shown to customers)
 - API (Vercel serverless, `api/`): `GET /api/routes`,
-  `POST /api/book` (Firestore seat-lock, no double-booking),
+  `POST /api/book` (Firestore seat-lock, booking starts PENDING_PAYMENT),
+  `GET/POST /api/payment-status` (POS/bank webhook marks PAID),
   `GET /api/admin`, `POST /api/gemini-token` (ephemeral Gemini Live token)
+- Auto-start: one tap on AUTO START grants mic/camera permission once;
+  after that camera motion / voice activity starts Gemini when a customer
+  arrives, and the counter resets fresh after ticket or 120s inactivity.
+  Browser permission rules mean the very first enable always needs a tap.
+- Card payment never asks card details on screen: customer taps card on
+  the POS machine; screen waits for the payment-success signal.
 
 ## Data and keys
 
@@ -24,8 +31,11 @@ single-use Gemini ephemeral token; the API key stays server-side.
 - Gemini Live runs on the free tier (rate-limited) until billing is
   enabled; if Live fails, the site falls back to browser speech,
   tap and type, and shows that status on screen.
-- Payment is still a demo (QR pattern + simulated processing), but the
-  booking itself is real and saved to Firestore with seat locking.
-  No real JazzCash/Easypaisa/card integration yet; cash is a later phase.
+- No real money moves yet: QR is a demo pattern and card needs a real
+  POS terminal + bank merchant account calling `/api/payment-status`
+  with header `x-payment-secret` matching env `PAYMENT_WEBHOOK_SECRET`.
+  Until then a clearly-labelled DEMO confirm button tests the flow
+  (disable with env `DEMO_PAYMENT=off`). Booking + seat lock are real.
+  No JazzCash/Easypaisa yet; cash is a later phase.
 - Admin page has no owner login yet — it is a separate URL only.
 - Routes, times and fares are sample data, seeded into Firestore.

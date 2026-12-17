@@ -15,6 +15,7 @@
     <p class="label">SELECT ROUTE</p>
     <div class="routes" id="routes"></div>
     <p class="label" id="live-status"></p>
+    <div class="row-end" style="justify-content:flex-start"><button class="btn-white" id="auto-btn">AUTO START ON KAREIN</button></div>
   </section>
 
   <section class="screen" id="screen-time">
@@ -37,6 +38,15 @@
           <div class="row"><span>SEATS</span><span id="pay-seats">12, 13</span></div>
         </div>
         <p class="label" id="pay-status"></p>
+        <div id="pay-wait" hidden>
+          <h1 id="pay-wait-title" style="font-size:30px;margin-top:18px">CARD POS MACHINE PAR TAP KAREIN</h1>
+          <p class="label" id="pay-wait-amount"></p>
+          <p class="label">PAYMENT KA INTEZAR...</p>
+          <div class="row-end" style="justify-content:flex-start">
+            <button class="btn-white" id="pay-demo">DEMO: PAYMENT HO GAYI (TEST)</button>
+            <button class="btn-white" id="pay-cancel">CANCEL</button>
+          </div>
+        </div>
       </div>
       <div class="qr-col">
         <div class="qr-card"><canvas id="qr" width="220" height="220"></canvas></div>

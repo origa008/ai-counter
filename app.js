@@ -80,6 +80,7 @@ function renderSeats(){
 $("continue-btn").onclick=()=>{if(!state.seats.size){speak("Pehle seat select karein.");return;}goPay();};
 function total(){return fareFor(state.route,state.time)*state.seats.size;}
 function goPay(){
+ if(payState.phase!=="waiting")payState.ticket=null;
  const seats=[...state.seats].sort((a,b)=>a-b);
  $("pay-total").textContent=fmt(total());
  $("pay-route").textContent="LAHORE TO "+state.route.city;
@@ -97,34 +98,71 @@ function drawQR(){
  const eye=(a,b)=>{x.fillStyle="#111";x.fillRect(a*s,b*s,7*s,7*s);x.fillStyle="#fff";x.fillRect((a+1)*s,(b+1)*s,5*s,5*s);x.fillStyle="#111";x.fillRect((a+2)*s,(b+2)*s,3*s,3*s);};
  eye(0,0);eye(n-7,0);eye(0,n-7);
 }
+let payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};
+function stopPoll(){if(payState.poll){clearInterval(payState.poll);payState.poll=null;}}
 async function pay(method){
- $("pay-status").textContent="PROCESSING";
+ if(payState.phase==="waiting")return;
+ method=method||"QR";
  const seats=[...state.seats].sort((a,b)=>a-b);
- let no=null;
- try{
-  const r=await fetch("/api/book",{method:"POST",headers:{"content-type":"application/json"},
-   body:JSON.stringify({city:state.route.city,time:TIMES[state.time].label,seats,payment:method||"QR"})});
-  const d=await r.json().catch(()=>({}));
-  if(r.status===409){$("pay-status").textContent="SEAT ALREADY BOOKED — CHOOSE ANOTHER";speak("Ye seat book ho chuki hai, doosri seat select karein.");return;}
-  if(!r.ok||!d.ok)throw new Error(d.error||"booking failed");
-  no=d.ticket;
-  const k=state.route.city+"|"+TIMES[state.time].label;
-  DEPARTURES[k]=[...new Set([...(DEPARTURES[k]||[]),...seats])];
- }catch(e){
-  no="TKT-"+Math.floor(100000+Math.random()*900000);
-  $("pay-status").textContent="DEMO BOOKING — DATABASE NOT CONNECTED";
+ if(!payState.ticket){
+  $("pay-status").textContent="PROCESSING";
+  try{
+   const r=await fetch("/api/book",{method:"POST",headers:{"content-type":"application/json"},
+    body:JSON.stringify({city:state.route.city,time:TIMES[state.time].label,seats,payment:method})});
+   const d=await r.json().catch(()=>({}));
+   if(r.status===409){$("pay-status").textContent="SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER";speak("Ye seat book ho chuki hai, doosri seat select karein.");return;}
+   if(!r.ok||!d.ok)throw new Error(d.error||"booking failed");
+   payState.ticket=d.ticket;
+   const k=state.route.city+"|"+TIMES[state.time].label;
+   DEPARTURES[k]=[...new Set([...(DEPARTURES[k]||[]),...seats])];
+  }catch(e){
+   payState.ticket="TKT-"+Math.floor(100000+Math.random()*900000);payState.demoLocal=true;
+  }
  }
- setTimeout(()=>{
-  const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
-  try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
-  $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
-  $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
-  show("ticket");speak("Payment ho gayi. Aapki ticket tayyar hai.");
- },600);
+ // Waiting state: booking stays PENDING_PAYMENT until POS/bank (or labelled demo) confirms.
+ payState.phase="waiting";payState.method=method;payState.deadline=Date.now()+180000;
+ $("pay-status").textContent=payState.demoLocal?"DEMO BOOKING \u2014 DATABASE NOT CONNECTED":"";
+ $("pay-wait-title").textContent=method==="CARD"?"CARD POS MACHINE PAR TAP KAREIN":"QR SCAN KAREIN";
+ $("pay-wait-amount").textContent=fmt(total())+" \u00b7 "+payState.ticket;
+ $("pay-wait").hidden=false;
+ speak(method==="CARD"?`Total ${total()} rupay. Card POS machine par tap kar dein.`:`Total ${total()} rupay. QR scan karke pay kar dein.`);
+ stopPoll();
+ payState.poll=setInterval(async()=>{
+  if(Date.now()>payState.deadline){stopPoll();payState.phase="idle";
+   $("pay-status").textContent="PAYMENT NAHI AAYI \u2014 DOBARA TRY KAREIN";return;}
+  if(payState.demoLocal)return;
+  try{const r=await fetch("/api/payment-status?ticket="+encodeURIComponent(payState.ticket));
+   const d=await r.json().catch(()=>({}));
+   if(d.ok&&d.status==="PAID")paymentDone();
+   else if(d.ok&&d.status==="FAILED"){stopPoll();payState.phase="idle";
+    $("pay-status").textContent="PAYMENT FAIL \u2014 DOBARA TRY KAREIN";}
+  }catch(e){}
+ },2500);
 }
+function paymentDone(){
+ stopPoll();payState.phase="paid";$("pay-wait").hidden=true;
+ const seats=[...state.seats].sort((a,b)=>a-b),no=payState.ticket;
+ const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
+ try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
+ $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
+ $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
+ show("ticket");speak("Payment ho gayi. Aapki ticket tayyar hai.");
+ scheduleTicketReset();
+}
+$("pay-demo").onclick=async()=>{
+ if(payState.phase!=="waiting")return;
+ if(payState.demoLocal){paymentDone();return;}
+ try{const r=await fetch("/api/payment-status",{method:"POST",headers:{"content-type":"application/json"},
+   body:JSON.stringify({ticket:payState.ticket,demo:true,method:payState.method})});
+  const d=await r.json().catch(()=>({}));
+  if(d.ok&&d.status==="PAID")paymentDone();
+  else $("pay-status").textContent="DEMO CONFIRM FAIL: "+String(d.error||r.status).slice(0,60);
+ }catch(e){$("pay-status").textContent="DEMO CONFIRM FAIL";}
+};
+$("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";$("pay-wait").hidden=true;$("pay-status").textContent="";};
 $("pay-qr").onclick=()=>pay("QR");$("pay-card").onclick=()=>pay("CARD");
 $("print-btn").onclick=()=>window.print();
-function reset(){state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
+function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};$("pay-wait").hidden=true;state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
 $("done-btn").onclick=reset;$("reset-btn").onclick=reset;
 
 function handle(text){
@@ -159,19 +197,27 @@ function toggleVoice(){
  rec.start();
 }
 async function toggleLive(){
- if(liveState==="connecting")return; // guard double clicks -> one session only
- if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");return;}
+ if(liveState==="connecting")return;
+ stopWatcher();lastActivity=Date.now(); // guard double clicks -> one session only
+ if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();return;}
  liveState="connecting";
  try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}
  if(listening&&rec){try{rec.stop();}catch(e){}}
  try{
   $("live-status").textContent="CONNECTING";
   await window.LiveVoice.start({
-   onEnd:()=>{liveState="off";$("avatar-bar").classList.remove("listening");},
+   onEnd:()=>{liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();},
+   onActivity:()=>{lastActivity=Date.now();},
    onTool:(name,args)=>{
     if(name==="select_route"&&args.city){pickRouteSilent(args.city);
       const deps=TIMES.map((t,i)=>t.label+" "+fmt(fareFor(state.route,i))).join(", ");
       return{ok:true,departures:deps};}
+    if(name==="check_route"&&args.city){
+      const city=String(args.city).toUpperCase().trim();
+      const r=ROUTES.find(x=>x.city===city||x.keys.some(k=>k.toUpperCase()===city));
+      if(r){pickRouteSilent(r.city);
+        return{ok:true,available:true,city:r.city,departures:TIMES.map((t,i)=>t.label+" "+fmt(fareFor(r,i))).join(", ")};}
+      return{ok:true,available:false,city,availableRoutes:ROUTES.map(x=>x.city).join(", ")};}
     if(name==="select_time"&&args.time){const i=TIMES.findIndex(t=>t.label===args.time);
       if(i>=0){pickTime(i,false);return{ok:true,bookedSeats:[...BOOKED]};}return{ok:false};}
     if(name==="select_seats"&&args.seats){
@@ -197,6 +243,7 @@ function pickRouteSilent(city){
  refreshBooked();renderTimes();renderSeats();show("time");
 }
 function goPaySilent(){
+ if(payState.phase!=="waiting")payState.ticket=null;
  const seats=[...state.seats].sort((a,b)=>a-b);
  $("pay-total").textContent=fmt(total());
  $("pay-route").textContent="LAHORE TO "+state.route.city;
@@ -205,6 +252,98 @@ function goPaySilent(){
  $("pay-status").textContent="";drawQR();show("pay");
 }
 function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
-$("done-btn").onclick=resetAll;$("reset-btn").onclick=resetAll;
+$("done-btn").onclick=()=>freshCustomer();$("reset-btn").onclick=()=>freshCustomer();
 $("mic-btn").onclick=toggleLive;$("pill").onclick=toggleLive;
+
+// ---- AUTO-START: presence (camera motion) / voice activity, after one-time permission ----
+// Browser rule: mic/camera need a user gesture + permission once. After that one tap
+// ("AUTO START ON KAREIN"), the kiosk watches for a customer and starts Gemini itself.
+// Tap mic/avatar still works as fallback. Each customer gets a fresh session:
+// auto-reset after ticket (25s) or inactivity (120s), then watcher resumes.
+let lastActivity=Date.now(),watcher=null,autoCooldownUntil=0,ticketTimer=null;
+["click","keydown","touchstart"].forEach(ev=>document.addEventListener(ev,()=>{lastActivity=Date.now();},true));
+function scheduleTicketReset(){
+ clearTimeout(ticketTimer);
+ ticketTimer=setTimeout(()=>{if(state.screen==="ticket")freshCustomer();},25000);
+}
+function freshCustomer(){
+ clearTimeout(ticketTimer);
+ autoCooldownUntil=Date.now()+5000; // let previous customer walk away
+ resetAll();startWatcher();
+}
+setInterval(()=>{ // inactivity: customer walked away mid-flow -> fresh for next
+ if(liveState!=="off"&&state.screen!=="ticket"&&payState.phase!=="waiting"
+    &&Date.now()-lastActivity>120000)freshCustomer();
+},5000);
+function stopWatcher(){
+ if(!watcher)return;
+ watcher.stop=true;
+ try{watcher.stream&&watcher.stream.getTracks().forEach(t=>t.stop());}catch(e){}
+ try{watcher.ctx&&watcher.ctx.close();}catch(e){}
+ watcher=null;
+}
+async function startWatcher(){
+ if(watcher||liveState!=="off")return;
+ if(localStorage.getItem("aiCounterAuto")!=="1")return;
+ let stream=null;
+ try{stream=await navigator.mediaDevices.getUserMedia({audio:true,video:{width:320,height:240}});}
+ catch(e){try{stream=await navigator.mediaDevices.getUserMedia({audio:true});}catch(e2){return;}}
+ if(liveState!=="off"){stream.getTracks().forEach(t=>t.stop());return;}
+ const w=watcher={stream,stop:false,ctx:null};
+ $("live-status").textContent="AUTO START ON";
+ // Voice activity (RMS level)
+ let analyser=null;
+ try{w.ctx=new (window.AudioContext||window.webkitAudioContext)();
+  const src=w.ctx.createMediaStreamSource(stream);
+  analyser=w.ctx.createAnalyser();analyser.fftSize=512;src.connect(analyser);if(w.ctx.state==="suspended")w.ctx.resume().catch(()=>{});}catch(e){}
+ // Camera motion (frame difference on tiny canvas)
+ let video=null,prev=null;
+ if(stream.getVideoTracks().length){
+  video=document.createElement("video");video.muted=true;video.playsInline=true;
+  video.srcObject=stream;video.play().catch(()=>{});
+ }
+ const cv=document.createElement("canvas");cv.width=64;cv.height=48;
+ const cx=cv.getContext("2d",{willReadFrequently:true});
+ let loudSince=0,motionSince=0;
+ const tick=()=>{
+  if(w.stop||watcher!==w)return;
+  const now=Date.now();
+  let trigger=false;
+  if(analyser){
+   const buf=new Uint8Array(analyser.fftSize);analyser.getByteTimeDomainData(buf);
+   let sum=0;for(let i=0;i<buf.length;i++){const v=(buf[i]-128)/128;sum+=v*v;}
+   const rms=Math.sqrt(sum/buf.length);
+   if(rms>0.06){if(!loudSince)loudSince=now;else if(now-loudSince>700)trigger=true;}
+   else loudSince=0;
+  }
+  if(video&&video.readyState>=2){
+   try{cx.drawImage(video,0,0,64,48);
+    const d=cx.getImageData(0,0,64,48).data;
+    if(prev){let diff=0;for(let i=0;i<d.length;i+=16)diff+=Math.abs(d[i]-prev[i]);
+     diff/= (d.length/16);
+     if(diff>6){if(!motionSince)motionSince=now;else if(now-motionSince>1200)trigger=true;}
+     else motionSince=0;}
+    prev=new Uint8ClampedArray(d);
+   }catch(e){}
+  }
+  if(trigger&&now>autoCooldownUntil&&state.screen==="route"&&liveState==="off"){
+   stopWatcher();lastActivity=now;toggleLive();return;
+  }
+  setTimeout(tick,250);
+ };
+ tick();
+}
+$("auto-btn").onclick=async()=>{
+ try{
+  const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true})
+   .catch(()=>navigator.mediaDevices.getUserMedia({audio:true}));
+  stream.getTracks().forEach(t=>t.stop());
+  localStorage.setItem("aiCounterAuto","1");
+  $("auto-btn").textContent="AUTO START ON";
+  startWatcher();
+ }catch(e){
+  $("live-status").textContent="AUTO START KE LIYE MIC/CAMERA PERMISSION CHAHIYE";
+ }
+};
+if(localStorage.getItem("aiCounterAuto")==="1"){$("auto-btn").textContent="AUTO START ON";startWatcher();}
 }
