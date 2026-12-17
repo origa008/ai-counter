@@ -1,4 +1,5 @@
 *{box-sizing:border-box;margin:0;padding:0}
+[hidden]{display:none!important}
 :root{--ink:#111;--line:#e3e3e3;--muted:#8a8a8a;--sage:#b7c3ad;--orange:#c96f2e;--slate:#7d94c4;--teal:#173f3a;--mauve:#c9a8c8}
 html,body{height:100%}
 body{font-family:"DM Sans",system-ui,sans-serif;font-weight:400;background:#fff;color:var(--ink);text-transform:uppercase}
@@ -29,10 +30,10 @@ h1{font-size:44px;font-weight:400;letter-spacing:.01em;line-height:1.1}
 .row{display:flex;justify-content:space-between;gap:30px;padding:16px 0;border-bottom:1px solid var(--line);font-size:15px}
 .row span:first-child{color:var(--muted);letter-spacing:.12em;font-size:12px;padding-top:3px}
 .qr-card{border:1px solid var(--line);border-radius:14px;padding:26px;display:flex;justify-content:center}
-.pay-btns{display:flex;gap:0;margin-top:2px}
-.pay-btns button{flex:1;border-radius:0;padding:16px}
-.pay-btns .btn-black{border-radius:10px 0 0 10px}
-.pay-btns .btn-white{border-radius:0 10px 10px 0}
+.card-msg{min-height:272px;align-items:center;text-align:center;font-size:26px;line-height:1.35;padding:34px}
+.pay-alt{display:flex;justify-content:center;gap:26px;margin-top:16px}
+.pay-alt button{font-size:13px;letter-spacing:.14em;color:var(--muted);padding:6px 2px}
+#pay-demo-wrap{margin-top:20px}
 .ticket{max-width:640px}
 .ticket-actions{max-width:640px;justify-content:flex-start}
 /* AVATAR BAR */

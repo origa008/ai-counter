@@ -31,19 +31,17 @@
           <div class="row"><span>TIME</span><span id="pay-time">9:00 AM</span></div>
           <div class="row"><span>SEATS</span><span id="pay-seats">12, 13</span></div>
         </div>
-        <div id="pay-wait" hidden>
-          <h1 id="pay-wait-title" style="font-size:30px;margin-top:18px">CARD POS MACHINE PAR TAP KAREIN</h1>
-          <div class="row-end" style="justify-content:flex-start">
-            <button class="btn-white" id="pay-demo">DEMO: PAYMENT HO GAYI (TEST)</button>
-            <button class="btn-white" id="pay-cancel">CANCEL</button>
-          </div>
+        <div id="pay-demo-wrap" hidden>
+          <button class="btn-white" id="pay-demo">DEMO: PAYMENT HO GAYI (TEST)</button>
         </div>
       </div>
       <div class="qr-col">
-        <div class="qr-card"><canvas id="qr" width="220" height="220"></canvas></div>
-        <div class="pay-btns">
-          <button class="btn-black" id="pay-qr">QR</button>
-          <button class="btn-white" id="pay-card">CARD</button>
+        <div class="qr-card" id="qr-card"><canvas id="qr" width="220" height="220"></canvas></div>
+        <div class="qr-card card-msg" id="card-msg" hidden>POS MACHINE PAR APNA CARD SCAN KAR LEIN</div>
+        <div class="pay-alt">
+          <button id="pay-card">CARD</button>
+          <button id="pay-qr" hidden>QR</button>
+          <button id="pay-cancel">CANCEL</button>
         </div>
       </div>
     </div>

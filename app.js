@@ -93,17 +93,21 @@ function renderSeats(){
 }
 $("continue-btn").onclick=()=>{if(!state.seats.size){speak("Pehle seat select karein.");return;}goPay();};
 function total(){return fareFor(state.route,state.time)*state.seats.size;}
-function goPay(){
+const DEMO_MODE=new URLSearchParams(location.search).get("demo")==="1";
+function showPay(){
  if(payState.phase!=="waiting")payState.ticket=null;
  const seats=[...state.seats].sort((a,b)=>a-b);
  $("pay-total").textContent=fmt(total());
  $("pay-route").textContent="LAHORE TO "+state.route.city;
  $("pay-time").textContent=TIMES[state.time].label;
  $("pay-seats").textContent=seats.join(", ");
- 
+ $("pay-demo-wrap").hidden=!DEMO_MODE;
  drawQR();show("pay");
- speak(`Total ${total()} rupay. Payment ke liye screen par QR ya card se pay kar dein.`);
+ // QR is already on screen: start waiting for the payment signal at once,
+ // no QR button click. Small CARD option switches to POS text.
+ pay("QR");
 }
+function goPay(){showPay();}
 function drawQR(){
  const c=$("qr"),x=c.getContext("2d"),n=25,s=c.width/n;let seed=total()+state.seats.size*97;
  const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
@@ -114,17 +118,28 @@ function drawQR(){
 }
 let payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};
 function stopPoll(){if(payState.poll){clearInterval(payState.poll);payState.poll=null;}}
+function renderPayMethod(method){
+ const card=method==="CARD";
+ $("qr-card").hidden=card;$("card-msg").hidden=!card;
+ $("pay-card").hidden=card;$("pay-qr").hidden=!card;
+}
 async function pay(method){
- if(payState.phase==="waiting")return;
  method=method||"QR";
+ if(payState.phase==="booking"){payState.method=method;renderPayMethod(method);return;}
+ if(payState.phase==="waiting"){ // switch QR <-> card while waiting
+  payState.method=method;payState.deadline=Date.now()+180000;renderPayMethod(method);
+  speak(method==="CARD"?"POS machine par apna card scan kar lein.":"Screen par QR scan kar dein.");
+  return;
+ }
  const seats=[...state.seats].sort((a,b)=>a-b);
+ payState.phase="booking";payState.method=method;
  if(!payState.ticket){
   console.log("processing");
   try{
    const r=await fetch("/api/book",{method:"POST",headers:{"content-type":"application/json"},
     body:JSON.stringify({city:state.route.city,time:TIMES[state.time].label,seats,payment:method})});
    const d=await r.json().catch(()=>({}));
-   if(r.status===409){console.warn("SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER");speak("Ye seat book ho chuki hai, doosri seat select karein.");return;}
+   if(r.status===409){payState.phase="idle";console.warn("SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER");speak("Ye seat book ho chuki hai, doosri seat select karein.");return;}
    if(!r.ok||!d.ok)throw new Error(d.error||"booking failed");
    payState.ticket=d.ticket;
    const k=state.route.city+"|"+TIMES[state.time].label;
@@ -134,11 +149,11 @@ async function pay(method){
   }
  }
  // Waiting state: booking stays PENDING_PAYMENT until POS/bank (or labelled demo) confirms.
- payState.phase="waiting";payState.method=method;payState.deadline=Date.now()+180000;
+ method=payState.method||method;
+ payState.phase="waiting";payState.deadline=Date.now()+180000;
  console.warn(payState.demoLocal?"DEMO BOOKING \u2014 DATABASE NOT CONNECTED":"");
- $("pay-wait-title").textContent=method==="CARD"?"CARD POS MACHINE PAR TAP KAREIN":"QR SCAN KAREIN";
- $("pay-wait").hidden=false;
- speak(method==="CARD"?`Total ${total()} rupay. Card POS machine par tap kar dein.`:`Total ${total()} rupay. QR scan karke pay kar dein.`);
+ renderPayMethod(method);
+ speak(method==="CARD"?`Total ${total()} rupay. POS machine par apna card scan kar lein.`:`Total ${total()} rupay. Screen par QR scan kar dein, ya card se pay kar lein.`);
  stopPoll();
  payState.poll=setInterval(async()=>{
   if(Date.now()>payState.deadline){stopPoll();payState.phase="idle";
@@ -153,7 +168,7 @@ async function pay(method){
  },2500);
 }
 function paymentDone(){
- stopPoll();payState.phase="paid";$("pay-wait").hidden=true;
+ stopPoll();payState.phase="paid";
  const seats=[...state.seats].sort((a,b)=>a-b),no=payState.ticket;
  const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
  try{const all=JSON.parse(localStorage.getItem("aiCounterBookings")||"[]");all.unshift(booking);localStorage.setItem("aiCounterBookings",JSON.stringify(all));}catch(e){}
@@ -172,10 +187,10 @@ $("pay-demo").onclick=async()=>{
   else console.warn("DEMO CONFIRM FAIL: "+String(d.error||r.status).slice(0,60));
  }catch(e){console.warn("DEMO CONFIRM FAIL");}
 };
-$("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";$("pay-wait").hidden=true;};
+$("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";payState.ticket=null;show("time");};
 $("pay-qr").onclick=()=>pay("QR");$("pay-card").onclick=()=>pay("CARD");
 $("print-btn").onclick=()=>window.print();
-function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};$("pay-wait").hidden=true;state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
+function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};renderPayMethod("QR");state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
 $("done-btn").onclick=reset;
 
 function handle(text){
@@ -191,7 +206,8 @@ function handle(text){
    if(p.seats.length){p.seats.forEach(n=>state.seats.add(n));renderSeats();speak(`Seat ${p.seats.join(", ")} select ho gayi.`);setTimeout(goPay,700);return;}
    if(p.time!==undefined)return;
  }
- if(state.screen==="pay"&&/qr|card|pay/.test(text.toLowerCase()))pay();
+ if(state.screen==="pay"){const t=text.toLowerCase();
+   if(/card/.test(t))pay("CARD");else if(/qr/.test(t))pay("QR");}
 }
 
 // Voice (browser speech — not realtime AI)
@@ -238,7 +254,11 @@ async function toggleLive(handoffStream){
       const taken=want.filter(n=>BOOKED.has(n));
       want.filter(n=>!BOOKED.has(n)).forEach(n=>state.seats.add(n));renderSeats();
       return{ok:taken.length===0,taken,selected:[...state.seats],total:total()};}
-    if(name==="show_payment"){if(state.seats.size){goPaySilent();return{ok:true,total:total()};}return{ok:false,error:"no seat selected"};}
+    if(name==="show_payment"){if(state.seats.size){showPay();return{ok:true,total:total()};}return{ok:false,error:"no seat selected"};}
+    if(name==="select_payment"&&args.method){const m=String(args.method).toUpperCase()==="CARD"?"CARD":"QR";
+      if(state.screen!=="pay"&&state.seats.size)showPay();
+      if(payState.phase==="waiting")pay(m);else if(m==="CARD")pay("CARD");
+      return{ok:true,method:m,total:total()};}
     return{ok:true};
    }
   },{micStream:handoffStream});
@@ -255,15 +275,6 @@ function pickRouteSilent(city){
  state.route=ROUTES.find(r=>r.city===city);state.time=0;state.seats=new Set();
  $("route-title").textContent="LAHORE TO "+city;
  refreshBooked();renderTimes();renderSeats();show("time");
-}
-function goPaySilent(){
- if(payState.phase!=="waiting")payState.ticket=null;
- const seats=[...state.seats].sort((a,b)=>a-b);
- $("pay-total").textContent=fmt(total());
- $("pay-route").textContent="LAHORE TO "+state.route.city;
- $("pay-time").textContent=TIMES[state.time].label;
- $("pay-seats").textContent=seats.join(", ");
- drawQR();show("pay");
 }
 function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
 $("done-btn").onclick=()=>freshCustomer();

@@ -3,7 +3,7 @@
 Voice-first ticket counter for bus companies in Pakistan. The customer
 talks to Gemini Live, the AI auto-selects route, departure time and seat
 on screen, then guides payment by QR or card and prints the ticket.
-Tapping and typing also work at every step.
+Tapping also works at every step. Gemini always speaks Urdu (Roman Urdu, female voice and female grammar, no English sentences, no Hindi words) and greets every new customer with Assalamu Alaikum.
 
 - Customer screen: `index.html`
 - Owner dashboard: `admin.html` (separate page, never shown to customers)
@@ -21,8 +21,11 @@ Tapping and typing also work at every step.
   WATCHING / CUSTOMER DETECTED. Counter resets fresh after ticket or
   120s inactivity. Browser permission rules mean the very first enable
   always needs a tap.
-- Card payment never asks card details on screen: customer taps card on
-  the POS machine; screen waits for the payment-success signal.
+- Payment screen shows the QR code directly with amount/route/time/seats
+  and waits for the payment signal automatically (no QR button). Small
+  CARD option replaces the QR with 'POS MACHINE PAR APNA CARD SCAN KAR
+  LEIN'. Card details are never asked on screen. Demo confirm button is
+  hidden unless the URL has ?demo=1.
 
 ## Data and keys
 
@@ -40,8 +43,8 @@ single-use Gemini ephemeral token; the API key stays server-side.
 - No real money moves yet: QR is a demo pattern and card needs a real
   POS terminal + bank merchant account calling `/api/payment-status`
   with header `x-payment-secret` matching env `PAYMENT_WEBHOOK_SECRET`.
-  Until then a clearly-labelled DEMO confirm button tests the flow
-  (disable with env `DEMO_PAYMENT=off`). Booking + seat lock are real.
+  Until then the DEMO confirm button (visible only with ?demo=1) tests
+  the flow (disable with env `DEMO_PAYMENT=off`). Booking + seat lock are real.
   No JazzCash/Easypaisa yet; cash is a later phase.
 - Admin page has no owner login yet — it is a separate URL only.
 - Routes, times and fares are sample data, seeded into Firestore.

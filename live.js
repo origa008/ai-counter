@@ -83,7 +83,7 @@ window.LiveVoice=(function(){
    ws.send(JSON.stringify({realtimeInput:{audio:{mimeType:"audio/pcm;rate=16000",data:b64(pcm.buffer)}}}));
   };
   // greeting trigger
-  ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"(customer arrived at counter)"}]}],turnComplete:true}}));
+  ws.send(JSON.stringify({clientContent:{turns:[{role:"user",parts:[{text:"(naya customer counter par aaya hai. Assalamu Alaikum se baat shuru karein, sirf Urdu mein.)"}]}],turnComplete:true}}));
  }
  function handle(m){
   if((m.serverContent||m.toolCall)&&handlers.onActivity)handlers.onActivity();
