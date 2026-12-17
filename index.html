@@ -12,17 +12,12 @@
 <main class="wrap">
   <section class="screen active" id="screen-route">
     <h1>KAHAN JANA HAI?</h1>
-    <p class="label">SELECT ROUTE</p>
     <div class="routes" id="routes"></div>
-    <p class="label" id="live-status"></p>
-    <p class="label" id="watch-status"></p>
   </section>
 
   <section class="screen" id="screen-time">
     <h1 id="route-title">LAHORE TO ISLAMABAD</h1>
-    <p class="label">DEPARTURE TIME</p>
     <div class="times" id="times"></div>
-    <p class="label">SELECT SEAT</p>
     <div class="seats" id="seats"></div>
     <div class="row-end"><button class="btn-black" id="continue-btn">CONTINUE</button></div>
   </section>
@@ -30,18 +25,14 @@
   <section class="screen" id="screen-pay">
     <div class="pay-grid">
       <div>
-        <p class="label">TOTAL PAYABLE</p>
         <h1 id="pay-total">RS 5,600</h1>
         <div class="rows">
           <div class="row"><span>ROUTE</span><span id="pay-route">LAHORE TO ISLAMABAD</span></div>
           <div class="row"><span>TIME</span><span id="pay-time">9:00 AM</span></div>
           <div class="row"><span>SEATS</span><span id="pay-seats">12, 13</span></div>
         </div>
-        <p class="label" id="pay-status"></p>
         <div id="pay-wait" hidden>
           <h1 id="pay-wait-title" style="font-size:30px;margin-top:18px">CARD POS MACHINE PAR TAP KAREIN</h1>
-          <p class="label" id="pay-wait-amount"></p>
-          <p class="label">PAYMENT KA INTEZAR...</p>
           <div class="row-end" style="justify-content:flex-start">
             <button class="btn-white" id="pay-demo">DEMO: PAYMENT HO GAYI (TEST)</button>
             <button class="btn-white" id="pay-cancel">CANCEL</button>
@@ -60,7 +51,6 @@
 
   <section class="screen" id="screen-ticket">
     <div class="ticket" id="ticket">
-      <p class="label">TICKET</p>
       <h1 id="t-route">LAHORE TO ISLAMABAD</h1>
       <div class="rows">
         <div class="row"><span>TIME</span><span id="t-time">9:00 AM</span></div>
@@ -74,10 +64,6 @@
       <button class="btn-black" id="done-btn">DONE</button>
     </div>
   </section>
-
-  <div class="type-row">
-    <input id="type-input" type="text" placeholder="TYPE HERE" autocomplete="off">
-  </div>
 </main>
 
 <div class="avatar-bar" id="avatar-bar">
