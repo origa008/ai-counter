@@ -11,7 +11,8 @@ Tapping and typing also work at every step.
   `POST /api/book` (Firestore seat-lock, booking starts PENDING_PAYMENT),
   `GET/POST /api/payment-status` (POS/bank webhook marks PAID),
   `GET /api/admin`, `POST /api/gemini-token` (ephemeral Gemini Live token)
-- Auto-start: one tap on AUTO START grants mic/camera permission once;
+- Auto-start: tapping the avatar pill toggles auto-start on/off (first
+  tap grants mic/camera permission once);
   after that, presence detection (center-weighted frame vs adaptive
   background, FaceDetector where available) or voice activity (adaptive
   noise floor) starts Gemini the moment a customer is in front of the

@@ -177,7 +177,7 @@ $("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";$("pay-wait").hidd
 $("pay-qr").onclick=()=>pay("QR");$("pay-card").onclick=()=>pay("CARD");
 $("print-btn").onclick=()=>window.print();
 function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};$("pay-wait").hidden=true;state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
-$("done-btn").onclick=reset;$("reset-btn").onclick=reset;
+$("done-btn").onclick=reset;
 
 function handle(text){
  const p=parseInput(text);
@@ -247,6 +247,7 @@ async function toggleLive(handoffStream){
   liveState="on";setWatchStatus("");$("live-status").textContent="";$("avatar-bar").classList.add("listening");
  }catch(e){
   liveState="off";
+  if(!autoOn||/superseded/.test(String(e.message||e)))return; // operator tapped pill: auto off
   console.error("[live]",e);
   $("live-status").textContent="LIVE VOICE UNAVAILABLE — TAP OR TYPE ("+String(e.message||e).slice(0,80)+")";
   toggleVoice();
@@ -267,14 +268,15 @@ function goPaySilent(){
  $("pay-status").textContent="";drawQR();show("pay");
 }
 function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}reset();}
-$("done-btn").onclick=()=>freshCustomer();$("reset-btn").onclick=()=>freshCustomer();
-$("mic-btn").onclick=()=>toggleLive();$("pill").onclick=()=>toggleLive();
+$("done-btn").onclick=()=>freshCustomer();
 
-// ---- AUTO-START: presence (camera motion) / voice activity, after one-time permission ----
-// Browser rule: mic/camera need a user gesture + permission once. After that one tap
-// ("AUTO START ON KAREIN"), the kiosk watches for a customer and starts Gemini itself.
-// Tap mic/avatar still works as fallback. Each customer gets a fresh session:
-// auto-reset after ticket (25s) or inactivity (120s), then watcher resumes.
+// ---- AUTO-START: presence (camera) / voice activity, toggled by avatar pill ----
+// Browser rule: mic/camera need a user gesture + permission once. Tapping the
+// avatar pill turns auto-start ON (watching; customer detected -> Gemini starts,
+// booking processed, ticket+payment confirmed -> session closes/resets fresh
+// for the next customer) or OFF (watcher + any live session stop). Each
+// customer gets a fresh session: auto-reset after ticket (25s) or
+// inactivity (120s), then watcher resumes while auto stays on.
 let lastActivity=Date.now(),watcher=null,autoCooldownUntil=0,ticketTimer=null;
 ["click","keydown","touchstart"].forEach(ev=>document.addEventListener(ev,()=>{lastActivity=Date.now();},true));
 function scheduleTicketReset(){
@@ -400,17 +402,32 @@ async function startWatcher(){
  };
  tick();
 }
-$("auto-btn").onclick=async()=>{
- try{
+let autoOn=localStorage.getItem("aiCounterAuto")==="1";
+function renderAuto(){
+ $("avatar-bar").classList.toggle("auto-on",autoOn);
+ $("pill").setAttribute("aria-pressed",autoOn?"true":"false");
+ if(!autoOn)setWatchStatus("\u25CB AUTO OFF");
+}
+async function toggleAuto(){
+ if(autoOn){ // tap again: auto off — stop watching and any live session
+  autoOn=false;localStorage.setItem("aiCounterAuto","0");
+  stopWatcher();clearTimeout(ticketTimer);
+  if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}
+  try{window.speechSynthesis&&speechSynthesis.cancel();}catch(e){}
+  reset();renderAuto();
+  return;
+ }
+ try{ // this tap is the browser-required gesture for mic/camera permission
   const stream=await navigator.mediaDevices.getUserMedia({audio:true,video:true})
    .catch(()=>navigator.mediaDevices.getUserMedia({audio:true}));
   stream.getTracks().forEach(t=>t.stop());
-  localStorage.setItem("aiCounterAuto","1");
-  $("auto-btn").textContent="AUTO START ON";
-  startWatcher();
+  autoOn=true;localStorage.setItem("aiCounterAuto","1");
+  $("live-status").textContent="";renderAuto();startWatcher();
  }catch(e){
   $("live-status").textContent="AUTO START KE LIYE MIC/CAMERA PERMISSION CHAHIYE";
  }
-};
-if(localStorage.getItem("aiCounterAuto")==="1"){$("auto-btn").textContent="AUTO START ON";startWatcher();}
+}
+$("pill").onclick=toggleAuto;
+renderAuto();
+if(autoOn)startWatcher(); // kiosk reload: resume watching if auto was left on
 }

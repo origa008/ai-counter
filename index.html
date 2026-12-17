@@ -15,7 +15,7 @@
     <p class="label">SELECT ROUTE</p>
     <div class="routes" id="routes"></div>
     <p class="label" id="live-status"></p>
-    <div class="row-end" style="justify-content:flex-start;align-items:center;gap:14px"><button class="btn-white" id="auto-btn">AUTO START ON KAREIN</button><span class="label" id="watch-status" style="margin:0"></span></div>
+    <p class="label" id="watch-status"></p>
   </section>
 
   <section class="screen" id="screen-time">
@@ -81,11 +81,7 @@
 </main>
 
 <div class="avatar-bar" id="avatar-bar">
-  <button class="round" aria-label="CAMERA"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13" r="3.2"/></svg></button>
-  <button class="round" aria-label="VIDEO"><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
-  <button class="pill" id="pill" aria-label="TALK"></button>
-  <button class="round" id="mic-btn" aria-label="MIC"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
-  <button class="round" id="reset-btn" aria-label="RESET"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <button class="pill" id="pill" aria-label="AUTO START ON/OFF" aria-pressed="false"></button>
 </div>
 <script src="live.js"></script>
 <script src="app.js"></script>
