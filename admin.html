@@ -11,20 +11,34 @@
 <body>
 <main class="wrap">
   <h1>INSIGHTS</h1>
+  <div class="cat-tabs" id="cat-tabs"></div>
   <div class="stats">
     <div><p class="label" style="margin:0">TODAY SALES</p><p class="num" id="stat-today-sales">—</p></div>
-    <div><p class="label" style="margin:0">TODAY TICKETS</p><p class="num" id="stat-today-tickets">—</p></div>
+    <div><p class="label" style="margin:0" id="stat-today-label">TODAY TICKETS</p><p class="num" id="stat-today-tickets">—</p></div>
     <div><p class="label" style="margin:0">TOTAL SALES</p><p class="num" id="stat-sales">—</p></div>
-    <div><p class="label" style="margin:0">TOTAL TICKETS</p><p class="num" id="stat-tickets">—</p></div>
+    <div><p class="label" style="margin:0" id="stat-total-label">TOTAL TICKETS</p><p class="num" id="stat-tickets">—</p></div>
   </div>
 
   <div class="legend" id="legend"></div>
-  <div class="chart-wrap" id="daily" role="img" aria-label="DAILY SALES BY ROUTE, LAST 21 DAYS"></div>
+  <div class="chart-wrap" id="daily" role="img" aria-label="DAILY SALES, LAST 21 DAYS"></div>
 
   <table>
-    <thead><tr><th>CUSTOMER</th><th>ROUTE</th><th>TIME</th><th>SEATS</th><th>FARE</th><th>STATUS</th></tr></thead>
+    <thead><tr><th>DATE</th><th id="th-item">ROUTE</th><th>TIME</th><th id="th-unit">SEATS</th><th>FARE</th><th>STATUS</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
+
+  <section class="manage">
+    <h1 id="manage-title" style="font-size:30px">MANAGE</h1>
+    <div class="manage-list" id="manage-list"></div>
+    <form id="manage-form">
+      <div class="manage-grid" id="manage-grid"></div>
+      <div class="manage-actions">
+        <button type="submit" class="btn-outline">SAVE</button>
+        <button type="button" class="btn-outline" id="manage-new">ADD NEW</button>
+        <button type="button" class="btn-outline" id="manage-delete">DELETE</button>
+      </div>
+    </form>
+  </section>
 </main>
 
 <div class="avatar-bar">
@@ -32,20 +46,59 @@
 </div>
 <script>
 "use strict";
-/* Live Firestore data via /api/admin, polled every 5s. No dummy data:
-   on error the table shows the failure, never fake numbers. */
+/* Live Firestore data per category via /api/admin + /api/catalog, 5s poll.
+   No dummy data. Date column format: DD MMM YY (18 DEC 26). */
+const CATS=[
+ {id:"bus",label:"BUS",item:"ROUTE",unit:"SEATS",stat:"TICKETS",manage:"MANAGE BUSES",
+  fields:[["name","CITY"],["station","STATION"],["company","COMPANY"],["busName","BUS NAME"],["busNumber","BUS NUMBER"],["price","PRICE"],["totalSeats","TOTAL SEATS"],["femaleSeats","FEMALE SEATS"],["maleSeats","MALE SEATS"],["slots","TIME SLOTS"]]},
+ {id:"clinics",label:"CLINICS",item:"DOCTOR",unit:"PATIENTS",stat:"TOKENS",manage:"MANAGE DOCTORS",
+  fields:[["name","DOCTOR NAME"],["subtitle","SPECIALITY"],["price","FEE"],["capacity","TOKENS PER SLOT"],["slots","TIME SLOTS"]]},
+ {id:"salons",label:"SALONS",item:"SERVICE",unit:"PERSONS",stat:"BOOKINGS",manage:"MANAGE SERVICES",
+  fields:[["name","SERVICE"],["subtitle","BARBER / STYLIST"],["price","PRICE"],["capacity","PER SLOT"],["slots","TIME SLOTS"]]},
+ {id:"gyms",label:"GYMS",item:"PLAN",unit:"MEMBERS",stat:"MEMBERSHIPS",manage:"MANAGE PLANS",
+  fields:[["name","PLAN"],["subtitle","TRAINER"],["price","FEE"],["capacity","PER TIMING"],["slots","TIMINGS"]]},
+ {id:"restaurants",label:"RESTAURANTS",item:"ITEM",unit:"QUANTITY",stat:"ORDERS",manage:"MANAGE MENU",
+  fields:[["name","MENU ITEM"],["subtitle","DETAIL"],["price","PRICE"],["capacity","PER DAY"],["slots","OPTIONS"]]},
+ {id:"institutes",label:"INSTITUTES",item:"COURSE",unit:"STUDENTS",stat:"ADMISSIONS",manage:"MANAGE COURSES",
+  fields:[["name","COURSE"],["subtitle","DURATION"],["price","FEE"],["capacity","SEATS PER BATCH"],["slots","BATCHES"]]}
+];
+let category=new URLSearchParams(location.search).get("category")||"bus";
+if(!CATS.some(c=>c.id===category))category="bus";
+const cat=()=>CATS.find(c=>c.id===category);
 const fmt=n=>"RS "+Number(n||0).toLocaleString("en-IN");
-const esc=s=>String(s||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const esc=s=>String(s||"").replace(/[&<>\"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const MONTHS=["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"];
+function fmtDate(iso){
+ if(!iso)return "—";
+ const d=new Date(iso);if(isNaN(d))return "—";
+ const p=new Intl.DateTimeFormat("en-GB",{timeZone:"Asia/Karachi",day:"2-digit",month:"numeric",year:"2-digit"}).formatToParts(d);
+ const g=t=>p.find(x=>x.type===t).value;
+ return g("day")+" "+MONTHS[+g("month")-1]+" "+g("year");
+}
+function renderTabs(){
+ document.getElementById("cat-tabs").innerHTML=CATS.map(c=>
+  `<button class="btn-outline ${c.id===category?"selected":""}" data-cat="${c.id}">${c.label}</button>`).join("");
+ document.querySelectorAll("#cat-tabs .btn-outline").forEach(b=>b.onclick=()=>{
+  category=b.dataset.cat;history.replaceState(null,"","?category="+category);
+  renderTabs();applyLabels();load();loadCatalog();
+ });
+}
+function applyLabels(){
+ document.getElementById("th-item").textContent=cat().item;
+ document.getElementById("th-unit").textContent=cat().unit;
+ document.getElementById("stat-today-label").textContent="TODAY "+cat().stat;
+ document.getElementById("stat-total-label").textContent="TOTAL "+cat().stat;
+ document.getElementById("manage-title").textContent=cat().manage;
+}
 function render(d){
  const rows=d.bookings||[];
- document.getElementById("rows").innerHTML=rows.length?rows.map(r=>`<tr><td>${esc(r.customer)}</td><td>${esc(r.route)}</td><td>${esc(r.time)}</td><td>${esc(r.seats)}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${esc(r.status)}</span></td></tr>`).join(""):'<tr><td colspan="6">NO BOOKINGS YET</td></tr>';
+ document.getElementById("rows").innerHTML=rows.length?rows.map(r=>`<tr><td>${fmtDate(r.at)}</td><td>${esc(r.route)}${r.company?`<br>${esc(r.company)} ${esc(r.busName)} ${esc(r.busNumber)}`:""}</td><td>${esc(r.time)}</td><td>${esc(r.seats)}</td><td>${fmt(r.fare)}</td><td><span class="${r.status==="PAID"?"paid":"boarding"}">${esc(r.status)}</span></td></tr>`).join(""):'<tr><td colspan="6">NO BOOKINGS YET</td></tr>';
  document.getElementById("stat-today-sales").textContent=fmt(d.todaySales);
  document.getElementById("stat-today-tickets").textContent=d.todayTickets;
  document.getElementById("stat-sales").textContent=fmt(d.totalSales);
  document.getElementById("stat-tickets").textContent=d.tickets;
  drawChart(d);
 }
-
 /* Stacked area chart like reference: layers = routes, real Firestore
    daily sales only. No data -> flat zero layers, never fake numbers. */
 const COLORS=["#b7c3ad","#c96f2e","#7d94c4","#173f3a","#c9a8c8","#d8c9a3","#9db8b2"];
@@ -114,7 +167,7 @@ function drawChart(d){
   const bx=Math.min(X(i)+8,W-R-122),by=Math.max(T,Y(totals[i])-56);
   box.setAttribute("transform",`translate(${bx},${by})`);box.setAttribute("opacity","1");
   el.querySelector("#hover-val").textContent=fmt(totals[i]);
-  el.querySelector("#hover-date").textContent=daily[i].date;
+  el.querySelector("#hover-date").textContent=fmtDate(daily[i].date+"T12:00:00Z");
  });
  el.addEventListener("mouseleave",()=>{
   el.querySelector("#hover-line").setAttribute("opacity","0");
@@ -123,7 +176,7 @@ function drawChart(d){
 }
 async function load(){
  try{
-  const r=await fetch("/api/admin",{cache:"no-store"});
+  const r=await fetch("/api/admin?category="+category,{cache:"no-store"});
   const d=await r.json();
   if(!d.ok)throw new Error(d.error||"api");
   render(d);
@@ -132,7 +185,68 @@ async function load(){
   document.getElementById("rows").innerHTML='<tr><td colspan="6">DATABASE CONNECT NAHI HO RAHA</td></tr>';
  }
 }
-load();
+/* ---- Manage form: edits live catalog (customer screen + AI follow) ---- */
+let catalogItems=[],editingId=null;
+const seatText=v=>(v||[]).join(", ");
+const parseSeats=v=>String(v||"").split(/[,\s]+/).flatMap(part=>{
+ const m=part.match(/^(\d+)-(\d+)$/);
+ if(m){const a=+m[1],b=+m[2],out=[];for(let i=Math.min(a,b);i<=Math.max(a,b);i++)out.push(i);return out;}
+ return part?[Number(part)]:[];
+}).filter(n=>Number.isInteger(n)&&n>=1&&n<=60);
+function fieldHtml(key,label,item){
+ let val="";
+ if(key==="slots")val=(item.slots||[]).map(s=>s.label+" | "+s.price).join("\n");
+ else if(key==="femaleSeats"||key==="maleSeats")val=seatText(item[key]);
+ else val=item[key]!=null?item[key]:"";
+ const wide=key==="slots";
+ return `<div class="field"><label>${label}${key==="slots"?" (ONE PER LINE: 9:00 AM | 2800)":""}</label>${
+  wide?`<textarea name="${key}" rows="4">${esc(val)}</textarea>`:`<input name="${key}" value="${esc(val)}">`}</div>`;
+}
+function renderForm(item){
+ item=item||{};editingId=item.id||null;
+ document.getElementById("manage-grid").innerHTML=cat().fields.map(f=>fieldHtml(f[0],f[1],item)).join("");
+ document.getElementById("manage-list").innerHTML=catalogItems.map((it,i)=>
+  `<button type="button" class="btn-outline ${it.id===editingId?"selected":""}" data-i="${i}" style="padding:9px 18px;font-size:12px">${esc(it.name)}</button>`).join("");
+ document.querySelectorAll("#manage-list .btn-outline").forEach(b=>b.onclick=()=>renderForm(catalogItems[+b.dataset.i]));
+}
+async function loadCatalog(){
+ try{
+  const r=await fetch("/api/catalog?category="+category,{cache:"no-store"});
+  const d=await r.json();if(!d.ok)throw new Error(d.error||"api");
+  catalogItems=d.items||[];
+  const keep=catalogItems.find(x=>x.id===editingId);
+  renderForm(keep||catalogItems[0]||{});
+ }catch(e){console.error("[catalog]",e);}
+}
+document.getElementById("manage-new").onclick=()=>renderForm({});
+document.getElementById("manage-delete").onclick=async()=>{
+ if(!editingId)return;
+ await fetch("/api/catalog",{method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({category,deleteId:editingId})});
+ editingId=null;loadCatalog();
+};
+document.getElementById("manage-form").onsubmit=async e=>{
+ e.preventDefault();
+ const fd=new FormData(e.target),item={id:editingId||undefined};
+ for(const [key] of cat().fields){
+  const v=String(fd.get(key)||"").trim();
+  if(key==="slots")item.slots=v.split("\n").map(line=>{
+    const [label,price]=line.split("|").map(x=>(x||"").trim());
+    return label?{label,price:Number(price)||Number(fd.get("price"))||0}:null;
+   }).filter(Boolean);
+  else if(key==="femaleSeats"||key==="maleSeats")item[key]=parseSeats(v);
+  else if(key==="price"||key==="capacity"||key==="totalSeats")item[key]=Number(v)||0;
+  else item[key]=v;
+ }
+ if(category==="bus")item.city=item.name;
+ const old=catalogItems.find(x=>x.id===editingId);
+ if(old){item.color=old.color;item.sort=old.sort;}
+ const r=await fetch("/api/catalog",{method:"POST",headers:{"content-type":"application/json"},
+  body:JSON.stringify({category,item})});
+ const d=await r.json().catch(()=>({}));
+ if(d.ok){editingId=d.id;loadCatalog();}else console.error("[manage]",d.error);
+};
+renderTabs();applyLabels();load();loadCatalog();
 setInterval(load,5000);
 </script>
 </body>

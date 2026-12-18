@@ -3,34 +3,30 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>KAHAN JANA HAI?</title>
+<title>AI COUNTER</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
 <main class="wrap">
-  <section class="screen active" id="screen-route">
-    <h1>KAHAN JANA HAI?</h1>
-    <div class="routes" id="routes"></div>
+  <section class="screen active" id="screen-home">
+    <h1 id="home-title">KAHAN JANA HAI?</h1>
+    <div class="routes" id="items"></div>
   </section>
 
-  <section class="screen" id="screen-time">
-    <h1 id="route-title">LAHORE TO ISLAMABAD</h1>
+  <section class="screen" id="screen-detail">
+    <h1 id="detail-title">—</h1>
     <div class="times" id="times"></div>
-    <div class="seats" id="seats"></div>
+    <div class="seats" id="units"></div>
     <div class="row-end"><button class="btn-outline" id="continue-btn">CONTINUE</button></div>
   </section>
 
   <section class="screen" id="screen-pay">
     <div class="pay-grid">
       <div>
-        <h1 id="pay-total">RS 5,600</h1>
-        <div class="rows">
-          <div class="row"><span>ROUTE</span><span id="pay-route">LAHORE TO ISLAMABAD</span></div>
-          <div class="row"><span>TIME</span><span id="pay-time">9:00 AM</span></div>
-          <div class="row"><span>SEATS</span><span id="pay-seats">12, 13</span></div>
-        </div>
+        <h1 id="pay-total">RS 0</h1>
+        <div class="rows" id="pay-rows"></div>
         <div id="pay-demo-wrap" hidden>
           <button class="btn-white" id="pay-demo">DEMO: PAYMENT HO GAYI (TEST)</button>
         </div>
@@ -49,13 +45,8 @@
 
   <section class="screen" id="screen-ticket">
     <div class="ticket" id="ticket">
-      <h1 id="t-route">LAHORE TO ISLAMABAD</h1>
-      <div class="rows">
-        <div class="row"><span>TIME</span><span id="t-time">9:00 AM</span></div>
-        <div class="row"><span>SEATS</span><span id="t-seats">12, 13</span></div>
-        <div class="row"><span>TICKET NO</span><span id="t-no">—</span></div>
-        <div class="row"><span>TOTAL</span><span id="t-total">RS 5,600</span></div>
-      </div>
+      <h1 id="t-title">—</h1>
+      <div class="rows" id="t-rows"></div>
     </div>
     <div class="row-end ticket-actions">
       <button class="btn-white" id="print-btn">PRINT</button>
@@ -63,6 +54,10 @@
     </div>
   </section>
 </main>
+
+<div class="cat-popup" id="cat-popup" role="dialog" aria-label="CATEGORY">
+  <div class="cat-box" id="cat-box"></div>
+</div>
 
 <div class="avatar-bar" id="avatar-bar">
   <button class="pill" id="pill" aria-label="AUTO START ON/OFF" aria-pressed="false"></button>

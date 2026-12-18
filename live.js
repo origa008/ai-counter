@@ -5,18 +5,20 @@ window.LiveVoice=(function(){
  // Pre-warmed ephemeral token: fetched while idle/watching so greeting starts
  // instantly on detection. Token is single-use, new-session window 5 min,
  // so cache is trusted for 3.5 min and refreshed by the watcher.
- let warm=null,warmAt=0,warmPromise=null;
+ let warm=null,warmAt=0,warmPromise=null,warmCategory="bus";
  const WARM_MS=210000;
- async function fetchToken(){
-  const r=await fetch("/api/gemini-token",{method:"POST"});
+ async function fetchToken(category){
+  const r=await fetch("/api/gemini-token",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({category:category||"bus"})});
   const d=await r.json().catch(()=>({}));
   if(!r.ok||!d.token)throw new Error(d.error||"Gemini token unavailable");
   return d;
  }
- function prewarm(){
-  if(warm&&Date.now()-warmAt<WARM_MS)return Promise.resolve(warm);
-  if(warmPromise)return warmPromise;
-  warmPromise=fetchToken().then(d=>{warm=d;warmAt=Date.now();warmPromise=null;return d;})
+ function prewarm(category){
+  category=category||"bus";
+  if(warm&&warmCategory===category&&Date.now()-warmAt<WARM_MS)return Promise.resolve(warm);
+  if(warmPromise&&warmCategory===category)return warmPromise;
+  warmCategory=category;warm=null;
+  warmPromise=fetchToken(category).then(d=>{warm=d;warmAt=Date.now();warmPromise=null;return d;})
    .catch(e=>{warmPromise=null;warm=null;throw e;});
   return warmPromise;
  }
@@ -38,8 +40,9 @@ window.LiveVoice=(function(){
   handlers=h||{};
   let d;
   try{
-   if(warm&&Date.now()-warmAt<WARM_MS){d=warm;warm=null;} // consume pre-warmed token
-   else d=await prewarm().then(x=>{warm=null;return x;});
+   const category=(opts&&opts.category)||"bus";
+   if(warm&&warmCategory===category&&Date.now()-warmAt<WARM_MS){d=warm;warm=null;} // consume pre-warmed token
+   else d=await prewarm(category).then(x=>{warm=null;return x;});
    if(my!==session)throw new Error("superseded");
    // Reuse watcher's already-permitted mic stream when handed over (instant),
    // else ask browser for mic.

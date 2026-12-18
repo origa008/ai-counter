@@ -1,16 +1,27 @@
-# AI Bus Ticket Counter
+# AI Counter — Bus, Clinics, Salons, Gyms, Restaurants, Institutes
 
-Voice-first ticket counter for bus companies in Pakistan. The customer
-talks to Gemini Live, the AI auto-selects route, departure time and seat
-on screen, then guides payment by QR or card and prints the ticket.
+Voice-first counter for six categories in Pakistan: bus, clinics
+(multiple doctors), salons, gyms, restaurants, institutes. On load a
+small centre popup lists the six category tabs (no sign-up); the chosen
+category's system shows in the exact same design. The customer talks to
+Gemini Live, the AI auto-selects item, time slot and seat/quantity on
+screen, then guides payment by QR or card and prints the
+ticket/token/receipt.
 Tapping also works at every step. Gemini always speaks Urdu (Roman Urdu, female voice and female grammar, no English sentences, no Hindi words) and greets every new customer with Assalamu Alaikum.
 
 - Customer screen: `index.html`
 - Owner dashboard: `admin.html` (separate page, never shown to customers)
-- API (Vercel serverless, `api/`): `GET /api/routes`,
-  `POST /api/book` (Firestore seat-lock, booking starts PENDING_PAYMENT),
-  `GET/POST /api/payment-status` (POS/bank webhook marks PAID),
-  `GET /api/admin`, `POST /api/gemini-token` (ephemeral Gemini Live token)
+- API (Vercel serverless, `api/`): `GET/POST /api/catalog?category=`
+  (live items/slots/prices; admin add/update/delete), `GET /api/routes`
+  (legacy bus view), `POST /api/book` (generic booking, bus seat-lock /
+  token locks, starts PENDING_PAYMENT), `GET/POST /api/payment-status`
+  (POS/bank webhook marks PAID), `GET /api/admin?category=`,
+  `POST /api/gemini-token` (per-category instruction/tools from live catalog)
+- Admin manage form per category: bus cities/stations, company, bus
+  name/number, time slots, prices, female/male seat allocation; doctors,
+  services, plans, menu, courses with slots and prices. Changes reflect
+  live on the customer screen and in what the AI speaks. Admin table
+  shows DATE as DD MMM YY (18 DEC 26) instead of customer.
 - Auto-start: tapping the avatar pill toggles auto-start on/off (first
   tap grants mic/camera permission once);
   after that, presence detection (center-weighted frame vs adaptive
@@ -47,4 +58,4 @@ single-use Gemini ephemeral token; the API key stays server-side.
   the flow (disable with env `DEMO_PAYMENT=off`). Booking + seat lock are real.
   No JazzCash/Easypaisa yet; cash is a later phase.
 - Admin page has no owner login yet — it is a separate URL only.
-- Routes, times and fares are sample data, seeded into Firestore.
+- Items, times and prices are sample data seeded into Firestore per category, editable from admin.

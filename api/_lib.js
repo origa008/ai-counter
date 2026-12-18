@@ -83,4 +83,69 @@ async function seedRoutes(){
 function send(res,code,obj){res.statusCode=code;res.setHeader("content-type","application/json");res.end(JSON.stringify(obj));}
 function readBody(req){return new Promise((resolve,reject)=>{let s="";req.on("data",c=>s+=c);req.on("end",()=>{try{resolve(s?JSON.parse(s):{});}catch(e){reject(new Error("Invalid JSON"));}});req.on("error",reject);});}
 const docName=(coll,id)=>`projects/${env().project}/databases/(default)/documents/${coll}/${id}`;
-module.exports={ROUTES,TIMES,fareFor,fs,fields,list,seedRoutes,send,readBody,env,base,docName};
+
+/* ---- Six categories: one generic catalog in Firestore (`catalog` docs).
+   Admin edits these docs; customer screen + Gemini instruction read them
+   live, so prices/slots/items are never hardcoded in the flow. ---- */
+const CATEGORIES=["bus","clinics","salons","gyms","restaurants","institutes"];
+const COLORS=["#c9a8c8","#c96f2e","#7d94c4","#173f3a","#b7c3ad","#d8c9a3"];
+const slot=(label,price)=>({label,price});
+const SEED={
+ bus:ROUTES.map((r,i)=>({name:r.city,city:r.city,subtitle:"LAHORE SE",station:["THOKAR NIAZ BAIG","BAND ROAD","THOKAR NIAZ BAIG","BAND ROAD","BAND ROAD"][i],
+  company:["DAEWOO EXPRESS","FAISAL MOVERS","SKYWAYS","BILAL TRAVELS","NIAZI EXPRESS"][i],
+  busName:["GOLD CLASS","BUSINESS CLASS","EXECUTIVE PLUS","LUXURY","LUXURY"][i],
+  busNumber:String(4521+i*137),price:r.fare,color:r.color,capacity:40,totalSeats:40,
+  femaleSeats:[1,2,3,4,5,6,7,8,9,10],maleSeats:Array.from({length:30},(_,k)=>k+11),
+  slots:TIMES.map((t,k)=>slot(t.label,fareFor(r.fare,k)))})),
+ clinics:[
+  {name:"DR AHMED RAZA",subtitle:"GENERAL PHYSICIAN",price:1500,capacity:30,slots:[slot("10:00 AM",1500),slot("12:00 PM",1500),slot("6:00 PM",1500),slot("8:00 PM",1500)]},
+  {name:"DR FATIMA NOOR",subtitle:"GYNAECOLOGIST",price:2500,capacity:20,slots:[slot("11:00 AM",2500),slot("4:00 PM",2500),slot("7:00 PM",2500)]},
+  {name:"DR USMAN ALI",subtitle:"CHILD SPECIALIST",price:2000,capacity:25,slots:[slot("10:30 AM",2000),slot("5:00 PM",2000),slot("8:30 PM",2000)]},
+  {name:"DR AYESHA KHAN",subtitle:"DERMATOLOGIST",price:3000,capacity:15,slots:[slot("12:30 PM",3000),slot("6:30 PM",3000)]},
+  {name:"DR BILAL HASSAN",subtitle:"DENTIST",price:2000,capacity:15,slots:[slot("11:30 AM",2000),slot("5:30 PM",2000),slot("9:00 PM",2000)]}],
+ salons:[
+  {name:"HAIR CUT",subtitle:"BARBER ALI",price:800,capacity:12,slots:[slot("11:00 AM",800),slot("1:00 PM",800),slot("4:00 PM",800),slot("7:00 PM",800)]},
+  {name:"BEARD TRIM",subtitle:"BARBER ALI",price:500,capacity:16,slots:[slot("11:00 AM",500),slot("2:00 PM",500),slot("5:00 PM",500),slot("8:00 PM",500)]},
+  {name:"HAIR COLOR",subtitle:"STYLIST SANA",price:4500,capacity:6,slots:[slot("12:00 PM",4500),slot("4:00 PM",4500),slot("7:00 PM",4500)]},
+  {name:"FACIAL",subtitle:"STYLIST SANA",price:3000,capacity:8,slots:[slot("12:00 PM",3000),slot("3:00 PM",3000),slot("6:00 PM",3000)]},
+  {name:"HAIR SPA",subtitle:"STYLIST MAHNOOR",price:3500,capacity:8,slots:[slot("1:00 PM",3500),slot("5:00 PM",3500),slot("8:00 PM",3500)]}],
+ gyms:[
+  {name:"MONTHLY PLAN",subtitle:"TRAINER HAMZA",price:5000,capacity:50,slots:[slot("6:00 AM",5000),slot("12:00 PM",5000),slot("6:00 PM",5000),slot("9:00 PM",5000)]},
+  {name:"3 MONTH PLAN",subtitle:"TRAINER HAMZA",price:12000,capacity:50,slots:[slot("6:00 AM",12000),slot("12:00 PM",12000),slot("6:00 PM",12000),slot("9:00 PM",12000)]},
+  {name:"YEARLY PLAN",subtitle:"TRAINER ZAINAB",price:40000,capacity:50,slots:[slot("7:00 AM",40000),slot("1:00 PM",40000),slot("5:00 PM",40000),slot("8:00 PM",40000)]},
+  {name:"PERSONAL TRAINING",subtitle:"TRAINER ZAINAB",price:20000,capacity:10,slots:[slot("8:00 AM",20000),slot("4:00 PM",20000),slot("7:00 PM",20000)]},
+  {name:"LADIES ONLY PLAN",subtitle:"TRAINER AREEBA",price:4500,capacity:30,slots:[slot("10:00 AM",4500),slot("3:00 PM",4500),slot("6:00 PM",4500)]}],
+ restaurants:[
+  {name:"CHICKEN BIRYANI",subtitle:"FULL PLATE",price:450,capacity:100,slots:[slot("DINE IN",450),slot("TAKE AWAY",450)]},
+  {name:"CHICKEN KARAHI",subtitle:"HALF KG",price:1600,capacity:50,slots:[slot("DINE IN",1600),slot("TAKE AWAY",1600)]},
+  {name:"ZINGER BURGER",subtitle:"WITH FRIES",price:650,capacity:100,slots:[slot("DINE IN",650),slot("TAKE AWAY",650)]},
+  {name:"CHICKEN TIKKA",subtitle:"LEG PIECE",price:550,capacity:80,slots:[slot("DINE IN",550),slot("TAKE AWAY",550)]},
+  {name:"DAAL FRY",subtitle:"WITH NAAN",price:400,capacity:80,slots:[slot("DINE IN",400),slot("TAKE AWAY",400)]}],
+ institutes:[
+  {name:"SPOKEN ENGLISH",subtitle:"3 MONTH COURSE",price:15000,capacity:30,slots:[slot("9:00 AM BATCH",15000),slot("4:00 PM BATCH",15000),slot("7:00 PM BATCH",15000)]},
+  {name:"COMPUTER BASICS",subtitle:"2 MONTH COURSE",price:12000,capacity:25,slots:[slot("10:00 AM BATCH",12000),slot("5:00 PM BATCH",12000)]},
+  {name:"WEB DEVELOPMENT",subtitle:"6 MONTH COURSE",price:60000,capacity:20,slots:[slot("11:00 AM BATCH",60000),slot("6:00 PM BATCH",60000)]},
+  {name:"MATRIC SCIENCE",subtitle:"BOARD PREPARATION",price:8000,capacity:40,slots:[slot("3:00 PM BATCH",8000),slot("6:00 PM BATCH",8000)]},
+  {name:"IELTS PREPARATION",subtitle:"2 MONTH COURSE",price:35000,capacity:20,slots:[slot("9:00 AM BATCH",35000),slot("7:00 PM BATCH",35000)]}]
+};
+const slugify=s=>String(s||"").toUpperCase().replace(/[^A-Z0-9]+/g,"-").replace(/^-|-$/g,"").slice(0,60);
+async function seedCatalog(category){
+ let items=(await list("catalog",500)).filter(x=>x.category===category);
+ if(!items.length){
+  let seed=SEED[category]||[];
+  if(category==="bus"){ // keep existing route fares/colours, add bus info
+   const routes=await seedRoutes().catch(()=>[]);
+   seed=seed.map(it=>{const r=routes.find(x=>x.city===it.city);
+    return r?{...it,price:r.fare,color:r.color||it.color,slots:TIMES.map((t,k)=>slot(t.label,fareFor(r.fare,k)))}:it;});
+  }
+  for(let i=0;i<seed.length;i++){
+   const it={...seed[i],category,sort:i,active:true,color:seed[i].color||COLORS[i%COLORS.length]};
+   await fs(`/catalog?documentId=${category}-${slugify(it.name)}`,{method:"POST",body:JSON.stringify({fields:fields(it)})}).catch(()=>{});
+  }
+  items=(await list("catalog",500)).filter(x=>x.category===category);
+ }
+ if(!items.length)items=(SEED[category]||[]).map((it,i)=>({id:category+"-"+slugify(it.name),...it,category,sort:i,active:true,color:it.color||COLORS[i%COLORS.length]}));
+ return items.filter(x=>x.active!==false).sort((a,b)=>(a.sort||0)-(b.sort||0));
+}
+
+module.exports={ROUTES,TIMES,fareFor,fs,fields,list,seedRoutes,send,readBody,env,base,docName,CATEGORIES,SEED,slugify,seedCatalog};

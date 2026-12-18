@@ -1,44 +1,17 @@
 "use strict";
-/* AI bus ticket counter — Gemini Live voice only (no browser voice) + Firestore via /api, tap selection silent. */
-const ROUTES=[
- {city:"ISLAMABAD",fare:2800,color:"#c9a8c8",keys:["islamabad","islam abad"]},
- {city:"MULTAN",fare:1900,color:"#c96f2e",keys:["multan"]},
- {city:"KARACHI",fare:4700,color:"#7d94c4",keys:["karachi"]},
- {city:"FAISALABAD",fare:1200,color:"#173f3a",keys:["faisalabad","faisal abad"]},
- {city:"PESHAWAR",fare:3100,color:"#b7c3ad",keys:["peshawar"]}
+/* AI counter — six categories, one design. Gemini Live voice only
+   (no browser voice), live Firestore catalog via /api/catalog,
+   tap selection silent. Category popup on load, no sign-up. */
+const CATS=[
+ {id:"bus",label:"BUS",title:"KAHAN JANA HAI?",itemLabel:"ROUTE",unitLabel:"SEATS",docLabel:"TICKET NO"},
+ {id:"clinics",label:"CLINICS",title:"DOCTOR SE MILNA HAI?",itemLabel:"DOCTOR",unitLabel:"PATIENTS",docLabel:"TOKEN NO"},
+ {id:"salons",label:"SALONS",title:"KONSI SERVICE CHAHIYE?",itemLabel:"SERVICE",unitLabel:"PERSONS",docLabel:"BOOKING NO"},
+ {id:"gyms",label:"GYMS",title:"KONSA PLAN CHAHIYE?",itemLabel:"PLAN",unitLabel:"MEMBERS",docLabel:"MEMBERSHIP NO"},
+ {id:"restaurants",label:"RESTAURANTS",title:"KYA KHANA HAI?",itemLabel:"ITEM",unitLabel:"QUANTITY",docLabel:"ORDER NO"},
+ {id:"institutes",label:"INSTITUTES",title:"KONSA COURSE CHAHIYE?",itemLabel:"COURSE",unitLabel:"STUDENTS",docLabel:"ADMISSION NO"}
 ];
-const TIMES=[{label:"9:00 AM",factor:1},{label:"11:30 AM",factor:0.786},{label:"2:00 PM",factor:0.571}];
-let BOOKED=new Set([4,6,11,14,20,24,27,31,37]);
-let DEPARTURES={}; // city|time -> booked seats from Firestore
-const NUM={ek:1,one:1,do:2,two:2,teen:3,three:3,char:4,four:4,paanch:5,panch:5,five:5,chhe:6,chay:6,six:6,saat:7,seven:7,aath:8,eight:8,nau:9,nine:9,das:10,ten:10,gyarah:11,eleven:11,barah:12,twelve:12,terah:13,thirteen:13,chaudah:14,fourteen:14,pandrah:15,fifteen:15,solah:16,sixteen:16,satrah:17,seventeen:17,atharah:18,eighteen:18,unnis:19,nineteen:19,bees:20,twenty:20,ikkees:21,baees:22,teees:23,chaubees:24,pachees:25,chhabbees:26,sattaees:27,athaaees:28,untees:29,tees:30,thirty:30};
-const fmt=n=>"RS "+n.toLocaleString("en-IN");
-const fareFor=(route,t)=>Math.round(route.fare*TIMES[t].factor/100)*100;
-
-function parseInput(raw){
- const s=" "+String(raw||"").toLowerCase().replace(/[^a-z0-9: ]/g," ")+" ";
- const out={};
- for(const r of ROUTES) if(r.keys.some(k=>s.includes(k))) out.route=r.city;
- // time
- if(/11\s*:\s*30|gyarah|eleven/.test(s)) out.time=1;
- else if(/\b2\s*:\s*00\b|\b14\b|do baje|two o|2 baje|2 pm/.test(s)) out.time=2;
- else if(/\b9\b|nau baje|nine|9 baje|9 am/.test(s)) out.time=0;
- // seats: numbers after "seat", else standalone numbers that are not the time
- const seatNums=[];
- const seatPart=s.split("seat")[1];
- const scan=(txt)=>{ if(!txt)return;
-   (txt.match(/\d+/g)||[]).forEach(d=>{const n=+d; if(n>=1&&n<=40)seatNums.push(n);});
-   txt.split(/\s+/).forEach(w=>{ if(NUM[w]&&NUM[w]>=1&&NUM[w]<=40)seatNums.push(NUM[w]); });
- };
- if(seatPart!==undefined) scan(seatPart);
- else if(out.time===undefined && !out.route) scan(s);
- else if(out.time!==undefined){ const rest=s.replace(/11\s*:\s*30/g," ").replace(/\b(9|2|14)\b/g," "); if(/seat/.test(s))scan(rest); }
- out.seats=[...new Set(seatNums)].filter(n=>!BOOKED.has(n));
- return out;
-}
-// Presence vs adaptive background (grayscale frames). Center-weighted:
-// a customer at the counter fills the middle; passers-by at edges count less.
-// Returns changed-pixel fractions; a standing-still person stays "present"
-// (unlike frame-to-frame motion, which stops when they stop moving).
+const fmt=n=>"RS "+Number(n||0).toLocaleString("en-IN");
+const esc=s=>String(s||"").replace(/[&<>\"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 function presenceStats(cur,bg,W,H){
  let cTot=0,cChanged=0,wChanged=0;
  const x0=Math.floor(W*0.22),x1=Math.ceil(W*0.78),y0=Math.floor(H*0.05),y1=Math.ceil(H*0.95);
@@ -49,72 +22,100 @@ function presenceStats(cur,bg,W,H){
  }
  return{center:cTot?cChanged/cTot:0,whole:wChanged/(W*H)};
 }
-if(typeof module!=="undefined"&&module.exports){module.exports={parseInput,fareFor,ROUTES,TIMES,presenceStats};}
+if(typeof module!=="undefined"&&module.exports){module.exports={CATS,presenceStats};}
 
 if(typeof document!=="undefined"){
 const $=id=>document.getElementById(id);
-let state={route:null,time:0,seats:new Set(),screen:"route"};
-let liveState="off"; // off | connecting | on — Gemini Live is the only voice
+let state={category:null,items:[],item:null,time:0,units:new Set(),quantity:1,screen:"home"};
+let liveState="off";
+const cat=()=>CATS.find(c=>c.id===state.category)||CATS[0];
+const slot=()=>state.item&&state.item.slots[state.time];
+const price=()=>slot()?(slot().price!=null?slot().price:state.item.price):0;
+const unitCount=()=>state.category==="bus"?state.units.size:state.quantity;
+const total=()=>price()*unitCount();
 function show(name){state.screen=name;document.querySelectorAll(".screen").forEach(el=>el.classList.remove("active"));$("screen-"+name).classList.add("active");window.scrollTo(0,0);}
 
-function renderRoutes(){
- $("routes").innerHTML=ROUTES.map(r=>`<button class="card" data-city="${r.city}"><span class="dot" style="background:${r.color}"></span><span class="city">${r.city}</span><span class="fare">${fmt(r.fare)}</span></button>`).join("");
- document.querySelectorAll("#routes .card").forEach(b=>b.onclick=()=>pickRoute(b.dataset.city));
+/* Category popup on load */
+$("cat-box").innerHTML=CATS.map(c=>`<button class="cat-tab" data-cat="${c.id}">${c.label}</button>`).join("");
+document.querySelectorAll(".cat-tab").forEach(b=>b.onclick=()=>pickCategory(b.dataset.cat));
+async function pickCategory(id){
+ state.category=id;state.item=null;state.units=new Set();state.quantity=1;state.time=0;
+ $("cat-popup").hidden=true;
+ $("home-title").textContent=cat().title;document.title=cat().title;
+ show("home");$("items").innerHTML="";
+ try{
+  const r=await fetch("/api/catalog?category="+id);const d=await r.json();
+  if(!d.ok)throw new Error(d.error||"api");
+  state.items=d.items||[];
+ }catch(e){console.warn("catalog",e);state.items=[];}
+ renderItems();
+ if(autoOn)startWatcher();
 }
-renderRoutes();
-fetch("/api/routes").then(r=>r.json()).then(d=>{
- if(!d.ok)throw new Error(d.error||"api");
- d.routes.forEach(apiR=>{const r=ROUTES.find(x=>x.city===apiR.city);if(r){r.fare=apiR.fare;if(apiR.color)r.color=apiR.color;}
-  (apiR.departures||[]).forEach(dep=>{DEPARTURES[apiR.city+"|"+dep.label]=dep.bookedSeats||[];});});
- renderRoutes();
-}).catch(e=>{console.warn("demo data",e);});
-function refreshBooked(){
- if(!state.route)return;
- const booked=DEPARTURES[state.route.city+"|"+TIMES[state.time].label];
- BOOKED=new Set(booked!==undefined?booked:[4,6,11,14,20,24,27,31,37]);
- [...state.seats].forEach(n=>{if(BOOKED.has(n))state.seats.delete(n);});
+function renderItems(){
+ $("items").innerHTML=state.items.map((it,i)=>`<button class="card" data-i="${i}"><span class="dot" style="background:${esc(it.color||"#b7c3ad")}"></span><span class="city">${esc(it.name)}</span>${it.subtitle?`<span class="sub">${esc(it.subtitle)}</span>`:""}<span class="fare">${fmt(it.price)}</span></button>`).join("");
+ document.querySelectorAll("#items .card").forEach(b=>b.onclick=()=>pickItem(+b.dataset.i));
 }
-
-function pickRoute(city){
- state.route=ROUTES.find(r=>r.city===city);state.time=0;state.seats=new Set();
- $("route-title").textContent="LAHORE TO "+city;
- refreshBooked();renderTimes();renderSeats();show("time");
+function pickItem(i){
+ state.item=state.items[i];state.time=0;state.units=new Set();state.quantity=1;
+ $("detail-title").textContent=state.category==="bus"?"LAHORE TO "+(state.item.city||state.item.name):state.item.name;
+ renderTimes();renderUnits();show("detail");
 }
 function renderTimes(){
- $("times").innerHTML=TIMES.map((t,i)=>`<button class="time-card ${i===state.time?"selected":""}" data-i="${i}">${t.label}<span>${fmt(fareFor(state.route,i))}</span></button>`).join("");
- document.querySelectorAll(".time-card").forEach(b=>b.onclick=()=>pickTime(+b.dataset.i));
+ $("times").innerHTML=(state.item.slots||[]).map((s,i)=>`<button class="time-card ${i===state.time?"selected":""}" data-i="${i}">${esc(s.label)}<span>${fmt(s.price!=null?s.price:state.item.price)}</span></button>`).join("");
+ document.querySelectorAll(".time-card").forEach(b=>b.onclick=()=>{state.time=+b.dataset.i;state.units=new Set();renderTimes();renderUnits();});
 }
-function pickTime(i){state.time=i;refreshBooked();renderTimes();renderSeats();}
-function renderSeats(){
- $("seats").innerHTML=Array.from({length:40},(_,i)=>i+1).map(n=>`<button class="seat ${BOOKED.has(n)?"booked":""} ${state.seats.has(n)?"selected":""}" data-n="${n}">${n}</button>`).join("");
- document.querySelectorAll(".seat").forEach(b=>b.onclick=()=>{const n=+b.dataset.n;if(BOOKED.has(n))return;state.seats.has(n)?state.seats.delete(n):state.seats.add(n);renderSeats();});
+function renderUnits(){
+ if(state.category==="bus"){
+  const booked=new Set(slot()&&slot().bookedSeats||[]);
+  const female=new Set(state.item.femaleSeats||[]),male=new Set(state.item.maleSeats||[]);
+  const n=state.item.totalSeats||40;
+  $("units").innerHTML=Array.from({length:n},(_,i)=>i+1).map(x=>{
+   const tag=female.has(x)?"FEMALE":male.has(x)?"MALE":"";
+   return `<button class="seat ${booked.has(x)?"booked":""} ${state.units.has(x)?"selected":""} ${female.has(x)?"female":""}" data-n="${x}">${x}${tag?`<small>${tag}</small>`:""}</button>`;
+  }).join("");
+  document.querySelectorAll("#units .seat").forEach(b=>b.onclick=()=>{
+   const x=+b.dataset.n;if(booked.has(x))return;
+   state.units.has(x)?state.units.delete(x):state.units.add(x);renderUnits();
+  });
+ }else{
+  $("units").innerHTML=Array.from({length:10},(_,i)=>i+1).map(x=>
+   `<button class="seat ${state.quantity===x?"selected":""}" data-n="${x}">${x}</button>`).join("");
+  document.querySelectorAll("#units .seat").forEach(b=>b.onclick=()=>{state.quantity=+b.dataset.n;renderUnits();});
+ }
 }
-$("continue-btn").onclick=()=>{if(!state.seats.size)return;goPay();};
-function total(){return fareFor(state.route,state.time)*state.seats.size;}
+$("continue-btn").onclick=()=>{if(unitCount()>0)showPay();};
+
 const DEMO_MODE=new URLSearchParams(location.search).get("demo")==="1";
+function detailRows(){
+ const rows=[[cat().itemLabel,state.category==="bus"?"LAHORE TO "+(state.item.city||state.item.name):state.item.name]];
+ if(state.item.subtitle)rows.push([state.category==="bus"?"STATION":"DETAIL",state.category==="bus"?(state.item.station||state.item.subtitle):state.item.subtitle]);
+ rows.push(["TIME",slot().label]);
+ rows.push([cat().unitLabel,state.category==="bus"?[...state.units].sort((a,b)=>a-b).join(", "):String(state.quantity)]);
+ if(state.category==="bus"){
+  if(state.item.company)rows.push(["COMPANY",state.item.company]);
+  if(state.item.busName)rows.push(["BUS",state.item.busName]);
+  if(state.item.busNumber)rows.push(["BUS NO",state.item.busNumber]);
+ }
+ return rows;
+}
+const rowsHtml=rows=>rows.map(r=>`<div class="row"><span>${esc(r[0])}</span><span>${esc(r[1])}</span></div>`).join("");
 function showPay(){
  if(payState.phase!=="waiting")payState.ticket=null;
- const seats=[...state.seats].sort((a,b)=>a-b);
  $("pay-total").textContent=fmt(total());
- $("pay-route").textContent="LAHORE TO "+state.route.city;
- $("pay-time").textContent=TIMES[state.time].label;
- $("pay-seats").textContent=seats.join(", ");
+ $("pay-rows").innerHTML=rowsHtml(detailRows());
  $("pay-demo-wrap").hidden=!DEMO_MODE;
  drawQR();show("pay");
- // QR is already on screen: start waiting for the payment signal at once,
- // no QR button click. Small CARD option switches to POS text.
- pay("QR");
+ pay("QR"); // QR already on screen, waiting starts at once, no QR click
 }
-function goPay(){showPay();}
 function drawQR(){
- const c=$("qr"),x=c.getContext("2d"),n=25,s=c.width/n;let seed=total()+state.seats.size*97;
+ const c=$("qr"),x=c.getContext("2d"),n=25,s=c.width/n;let seed=total()+unitCount()*97;
  const rnd=()=>{seed=(seed*1103515245+12345)%2147483648;return seed/2147483648;};
  x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.fillStyle="#111";
  for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(rnd()>0.52)x.fillRect(i*s,j*s,s,s);
  const eye=(a,b)=>{x.fillStyle="#111";x.fillRect(a*s,b*s,7*s,7*s);x.fillStyle="#fff";x.fillRect((a+1)*s,(b+1)*s,5*s,5*s);x.fillStyle="#111";x.fillRect((a+2)*s,(b+2)*s,3*s,3*s);};
  eye(0,0);eye(n-7,0);eye(0,n-7);
 }
-let payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};
+let payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0,booking:null};
 function stopPoll(){if(payState.poll){clearInterval(payState.poll);payState.poll=null;}}
 function renderPayMethod(method){
  const card=method==="CARD";
@@ -124,51 +125,44 @@ function renderPayMethod(method){
 async function pay(method){
  method=method||"QR";
  if(payState.phase==="booking"){payState.method=method;renderPayMethod(method);return;}
- if(payState.phase==="waiting"){ // switch QR <-> card while waiting
-  payState.method=method;payState.deadline=Date.now()+180000;renderPayMethod(method);
-  return;
- }
- const seats=[...state.seats].sort((a,b)=>a-b);
+ if(payState.phase==="waiting"){payState.method=method;payState.deadline=Date.now()+180000;renderPayMethod(method);return;}
  payState.phase="booking";payState.method=method;
  if(!payState.ticket){
-  console.log("processing");
   try{
    const r=await fetch("/api/book",{method:"POST",headers:{"content-type":"application/json"},
-    body:JSON.stringify({city:state.route.city,time:TIMES[state.time].label,seats,payment:method})});
+    body:JSON.stringify({category:state.category,itemId:state.item.id,time:slot().label,
+     seats:[...state.units],quantity:state.quantity,payment:method})});
    const d=await r.json().catch(()=>({}));
-   if(r.status===409){payState.phase="idle";console.warn("SEAT ALREADY BOOKED \u2014 CHOOSE ANOTHER");return;}
+   if(r.status===409){payState.phase="idle";console.warn(d.error||"FULL");show("detail");renderUnits();return;}
    if(!r.ok||!d.ok)throw new Error(d.error||"booking failed");
-   payState.ticket=d.ticket;
-   const k=state.route.city+"|"+TIMES[state.time].label;
-   DEPARTURES[k]=[...new Set([...(DEPARTURES[k]||[]),...seats])];
+   payState.ticket=d.ticket;payState.booking=d;
+   if(state.category==="bus"&&slot())slot().bookedSeats=[...new Set([...(slot().bookedSeats||[]),...state.units])];
   }catch(e){
-   payState.ticket="TKT-"+Math.floor(100000+Math.random()*900000);payState.demoLocal=true;
+   payState.ticket="TKT-"+Math.floor(100000+Math.random()*900000);payState.demoLocal=true;payState.booking=null;
   }
  }
- // Waiting state: booking stays PENDING_PAYMENT until POS/bank (or labelled demo) confirms.
  method=payState.method||method;
  payState.phase="waiting";payState.deadline=Date.now()+180000;
- console.warn(payState.demoLocal?"DEMO BOOKING \u2014 DATABASE NOT CONNECTED":"");
  renderPayMethod(method);
  stopPoll();
  payState.poll=setInterval(async()=>{
-  if(Date.now()>payState.deadline){stopPoll();payState.phase="idle";
-   console.warn("PAYMENT NAHI AAYI \u2014 DOBARA TRY KAREIN");return;}
+  if(Date.now()>payState.deadline){stopPoll();payState.phase="idle";return;}
   if(payState.demoLocal)return;
   try{const r=await fetch("/api/payment-status?ticket="+encodeURIComponent(payState.ticket));
    const d=await r.json().catch(()=>({}));
    if(d.ok&&d.status==="PAID")paymentDone();
-   else if(d.ok&&d.status==="FAILED"){stopPoll();payState.phase="idle";
-    console.warn("PAYMENT FAIL \u2014 DOBARA TRY KAREIN");}
+   else if(d.ok&&d.status==="FAILED"){stopPoll();payState.phase="idle";}
   }catch(e){}
  },2500);
 }
 function paymentDone(){
  stopPoll();payState.phase="paid";
- const seats=[...state.seats].sort((a,b)=>a-b),no=payState.ticket;
- const booking={customer:"CUSTOMER",route:"LAHORE TO "+state.route.city,seats:seats.join("-"),fare:total(),status:"PAID",time:TIMES[state.time].label,no,at:Date.now()};
- $("t-route").textContent=booking.route;$("t-time").textContent=booking.time;
- $("t-seats").textContent=seats.join(", ");$("t-no").textContent=no;$("t-total").textContent=fmt(total());
+ const rows=detailRows();
+ if(payState.booking&&payState.booking.token)rows.push(["TOKEN",String(payState.booking.token)]);
+ rows.push([cat().docLabel,payState.ticket]);
+ rows.push(["TOTAL",fmt(total())]);
+ $("t-title").textContent=state.category==="bus"?"LAHORE TO "+(state.item.city||state.item.name):state.item.name;
+ $("t-rows").innerHTML=rowsHtml(rows);
  show("ticket");
  scheduleTicketReset();
 }
@@ -179,66 +173,66 @@ $("pay-demo").onclick=async()=>{
    body:JSON.stringify({ticket:payState.ticket,demo:true,method:payState.method})});
   const d=await r.json().catch(()=>({}));
   if(d.ok&&d.status==="PAID")paymentDone();
-  else console.warn("DEMO CONFIRM FAIL: "+String(d.error||r.status).slice(0,60));
- }catch(e){console.warn("DEMO CONFIRM FAIL");}
+ }catch(e){}
 };
-$("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";payState.ticket=null;show("time");};
+$("pay-cancel").onclick=()=>{stopPoll();payState.phase="idle";payState.ticket=null;show("detail");};
 $("pay-qr").onclick=()=>pay("QR");$("pay-card").onclick=()=>pay("CARD");
 $("print-btn").onclick=()=>window.print();
-function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0};renderPayMethod("QR");state={route:null,time:0,seats:new Set(),screen:"route"};show("route");}
-$("done-btn").onclick=reset;
+function reset(){stopPoll();payState={phase:"idle",ticket:null,method:null,poll:null,deadline:0,booking:null};renderPayMethod("QR");state.item=null;state.units=new Set();state.quantity=1;state.time=0;show("home");}
+$("done-btn").onclick=()=>freshCustomer();
 
 async function toggleLive(handoffStream){
- if(liveState==="connecting")return;
+ if(liveState==="connecting"||!state.category)return;
  if(!(handoffStream&&handoffStream.getAudioTracks))handoffStream=null;
- stopWatcher();lastActivity=Date.now(); // guard double clicks -> one session only
+ stopWatcher();lastActivity=Date.now();
  if(liveState==="on"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();return;}
  liveState="connecting";
  try{
-  console.log("connecting");
   await window.LiveVoice.start({
    onEnd:()=>{liveState="off";$("avatar-bar").classList.remove("listening");startWatcher();},
    onActivity:()=>{lastActivity=Date.now();},
    onTool:(name,args)=>{
-    if(name==="select_route"&&args.city){pickRouteSilent(args.city);
-      const deps=TIMES.map((t,i)=>t.label+" "+fmt(fareFor(state.route,i))).join(", ");
-      return{ok:true,departures:deps};}
-    if(name==="check_route"&&args.city){
-      const city=String(args.city).toUpperCase().trim();
-      const r=ROUTES.find(x=>x.city===city||x.keys.some(k=>k.toUpperCase()===city));
-      if(r){pickRouteSilent(r.city);
-        return{ok:true,available:true,city:r.city,departures:TIMES.map((t,i)=>t.label+" "+fmt(fareFor(r,i))).join(", ")};}
-      return{ok:true,available:false,city,availableRoutes:ROUTES.map(x=>x.city).join(", ")};}
-    if(name==="select_time"&&args.time){const i=TIMES.findIndex(t=>t.label===args.time);
-      if(i>=0){pickTime(i);return{ok:true,bookedSeats:[...BOOKED]};}return{ok:false};}
-    if(name==="select_seats"&&args.seats){
-      const want=args.seats.map(Number).filter(n=>n>=1&&n<=40);
-      const taken=want.filter(n=>BOOKED.has(n));
-      want.filter(n=>!BOOKED.has(n)).forEach(n=>state.seats.add(n));renderSeats();
-      return{ok:taken.length===0,taken,selected:[...state.seats],total:total()};}
-    if(name==="show_payment"){if(state.seats.size){showPay();return{ok:true,total:total()};}return{ok:false,error:"no seat selected"};}
+    if(name==="select_item"&&args.name){
+      const i=state.items.findIndex(x=>x.name===String(args.name).toUpperCase());
+      if(i<0)return{ok:false};
+      pickItem(i);
+      return{ok:true,slots:state.item.slots.map(s=>s.label+" "+fmt(s.price!=null?s.price:state.item.price)).join(", ")};}
+    if(name==="check_item"&&args.name){
+      const q=String(args.name).toUpperCase().trim();
+      const i=state.items.findIndex(x=>x.name.includes(q)||q.includes(x.name)||(x.city&&x.city===q));
+      if(i>=0){pickItem(i);return{ok:true,available:true,item:state.item.name,
+        slots:state.item.slots.map(s=>s.label+" "+fmt(s.price!=null?s.price:state.item.price)).join(", ")};}
+      return{ok:true,available:false,availableItems:state.items.map(x=>x.name).join(", ")};}
+    if(name==="select_time"&&args.time){
+      const i=state.item?state.item.slots.findIndex(s=>s.label===args.time):-1;
+      if(i>=0){state.time=i;state.units=new Set();renderTimes();renderUnits();
+        return{ok:true,bookedSeats:slot().bookedSeats||[],price:price()};}
+      return{ok:false};}
+    if(name==="select_units"&&args.units){
+      if(state.category==="bus"){
+        const booked=new Set(slot()&&slot().bookedSeats||[]);
+        const want=args.units.map(Number).filter(n=>n>=1&&n<=(state.item.totalSeats||40));
+        const taken=want.filter(n=>booked.has(n));
+        want.filter(n=>!booked.has(n)).forEach(n=>state.units.add(n));renderUnits();
+        return{ok:taken.length===0,taken,selected:[...state.units],total:total()};}
+      state.quantity=Math.max(1,Math.min(10,Number(args.units[0])||1));renderUnits();
+      return{ok:true,quantity:state.quantity,total:total()};}
+    if(name==="show_payment"){if(unitCount()>0){showPay();return{ok:true,total:total()};}return{ok:false,error:"nothing selected"};}
     if(name==="select_payment"&&args.method){const m=String(args.method).toUpperCase()==="CARD"?"CARD":"QR";
-      if(state.screen!=="pay"&&state.seats.size)showPay();
+      if(state.screen!=="pay"&&unitCount()>0)showPay();
       if(payState.phase==="waiting")pay(m);else if(m==="CARD")pay("CARD");
       return{ok:true,method:m,total:total()};}
     return{ok:true};
    }
-  },{micStream:handoffStream});
+  },{micStream:handoffStream,category:state.category});
   liveState="on";$("avatar-bar").classList.add("listening");
  }catch(e){
   liveState="off";
-  if(!autoOn||/superseded/.test(String(e.message||e)))return; // operator tapped pill: auto off
+  if(!autoOn||/superseded/.test(String(e.message||e)))return;
   console.error("[live]",e);
-  console.warn("LIVE VOICE UNAVAILABLE ("+String(e.message||e).slice(0,80)+")");
  }
 }
-function pickRouteSilent(city){
- state.route=ROUTES.find(r=>r.city===city);state.time=0;state.seats=new Set();
- $("route-title").textContent="LAHORE TO "+city;
- refreshBooked();renderTimes();renderSeats();show("time");
-}
 function resetAll(){if(liveState!=="off"){window.LiveVoice.stop();liveState="off";$("avatar-bar").classList.remove("listening");}reset();}
-$("done-btn").onclick=()=>freshCustomer();
 
 // ---- AUTO-START: presence (camera) / voice activity, toggled by avatar pill ----
 // Browser rule: mic/camera need a user gesture + permission once. Tapping the
@@ -283,7 +277,7 @@ async function startWatcher(){
  const hasCam=stream.getVideoTracks().length>0;
  setWatchStatus(hasCam?"\u25CB WATCHING \u2014 CAMERA + VOICE":"\u25CB WATCHING \u2014 VOICE ONLY");
  // Pre-warm Gemini token now and keep it fresh while watching (instant greeting).
- const warm=()=>{try{window.LiveVoice.prewarm().catch(()=>{});}catch(e){}};
+ const warm=()=>{try{window.LiveVoice.prewarm(state.category).catch(()=>{});}catch(e){}};
  warm();const warmTimer=setInterval(()=>{if(w.stop||watcher!==w){clearInterval(warmTimer);return;}warm();},60000);
  // Voice activity: adaptive noise floor, low threshold, short sustain.
  let analyser=null,noiseFloor=0.008,loudSince=0;
@@ -355,7 +349,7 @@ async function startWatcher(){
      const big=(faces||[]).some(f=>f.boundingBox&&video.videoWidth&&f.boundingBox.width>video.videoWidth*0.10);
      const huge=(faces||[]).some(f=>f.boundingBox&&video.videoWidth&&f.boundingBox.width>video.videoWidth*0.22);
      faceHits=big?faceHits+1:0;
-     if((huge||faceHits>=2)&&Date.now()>autoCooldownUntil&&state.screen==="route"&&liveState==="off")
+     if((huge||faceHits>=2)&&Date.now()>autoCooldownUntil&&state.screen==="home"&&liveState==="off")
       fire("face");
     }).catch(()=>{faceBusy=false;faceDetector=null;});
    }
@@ -367,7 +361,7 @@ async function startWatcher(){
    const s=w.stream;stopWatcher(true);setWatchStatus("\u25CF CUSTOMER DETECTED");
    lastActivity=Date.now();toggleLive(s);
   };
-  if(trigger&&now>autoCooldownUntil&&state.screen==="route"&&liveState==="off"){fire(why);return;}
+  if(trigger&&now>autoCooldownUntil&&state.screen==="home"&&liveState==="off"){fire(why);return;}
   setTimeout(tick,100); // 10 fps checks
  };
  tick();
